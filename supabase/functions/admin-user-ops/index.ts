@@ -77,12 +77,13 @@ serve(async (req: Request) => {
     const { action } = body;
 
     switch (action) {
+      case "create_user":
       case "invite_user": {
-        const { email, name } = body;
+        const { email, name, password } = body;
 
         if (!email || typeof email !== "string" || !EMAIL_REGEX.test(email.trim())) {
           return new Response(
-            JSON.stringify({ error: "A valid email address is required for user invitation." }),
+            JSON.stringify({ error: "A valid email address is required for user creation/invitation." }),
             { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
           );
         }
@@ -110,22 +111,41 @@ serve(async (req: Request) => {
           );
         }
 
-        // Invite via Supabase Auth Admin API
-        const { data: inviteData, error: inviteError } = await adminClient.auth.admin.inviteUserByEmail(
-          cleanEmail,
-          {
-            data: { name: cleanName },
+        let newUserId: string;
+
+        // DIRECT USER CREATION (with password) vs. INVITATION DISPATCH (via email)
+        if (password && typeof password === "string" && password.length >= 8) {
+          const { data: createData, error: createError } = await adminClient.auth.admin.createUser({
+            email: cleanEmail,
+            password: password,
+            email_confirm: true,
+            user_metadata: { name: cleanName },
+          });
+
+          if (createError || !createData?.user) {
+            return new Response(
+              JSON.stringify({ error: createError?.message || "Failed to create user credentials in Auth service." }),
+              { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+            );
           }
-        );
-
-        if (inviteError || !inviteData?.user) {
-          return new Response(
-            JSON.stringify({ error: inviteError?.message || "Failed to dispatch invitation from Auth service." }),
-            { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+          newUserId = createData.user.id;
+        } else {
+          // Invite via Supabase Auth Admin API
+          const { data: inviteData, error: inviteError } = await adminClient.auth.admin.inviteUserByEmail(
+            cleanEmail,
+            {
+              data: { name: cleanName },
+            }
           );
-        }
 
-        const newUserId = inviteData.user.id;
+          if (inviteError || !inviteData?.user) {
+            return new Response(
+              JSON.stringify({ error: inviteError?.message || "Failed to dispatch invitation from Auth service." }),
+              { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+            );
+          }
+          newUserId = inviteData.user.id;
+        }
 
         // MANDATORY SECURITY RULE: All newly created users strictly receive initial EMPLOYEE role
         // with zero company access (all_companies = false, allowed_companies = []).
@@ -162,7 +182,9 @@ serve(async (req: Request) => {
         return new Response(
           JSON.stringify({
             success: true,
-            message: `Invitation successfully sent to ${cleanEmail}. Assigned baseline role: EMPLOYEE (zero company access).`,
+            message: password 
+              ? `User ${cleanEmail} successfully created with initial EMPLOYEE role (zero company access).`
+              : `Invitation successfully sent to ${cleanEmail}. Assigned baseline role: EMPLOYEE (zero company access).`,
             user: { id: newUserId, email: cleanEmail, name: cleanName, role: "EMPLOYEE" },
           }),
           { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
