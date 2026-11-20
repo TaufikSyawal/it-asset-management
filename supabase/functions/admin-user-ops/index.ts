@@ -61,7 +61,7 @@ serve(async (req: Request) => {
       profileError ||
       !callerProfile ||
       callerProfile.role !== "SUPER_ADMIN" ||
-      callerProfile.is_active === false ||
+      callerProfile.is_active !== true ||
       callerProfile.approval_status !== "APPROVED"
     ) {
       return new Response(
@@ -77,13 +77,19 @@ serve(async (req: Request) => {
     const { action } = body;
 
     switch (action) {
-      case "create_user":
-      case "invite_user": {
+      case "create_user": {
         const { email, name, password } = body;
 
         if (!email || typeof email !== "string" || !EMAIL_REGEX.test(email.trim())) {
           return new Response(
-            JSON.stringify({ error: "A valid email address is required for user creation/invitation." }),
+            JSON.stringify({ error: "Validation Error: A valid email address is required for direct user creation." }),
+            { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+          );
+        }
+
+        if (!password || typeof password !== "string" || password.length < 8) {
+          return new Response(
+            JSON.stringify({ error: "Validation Error: A secure password with at least 8 characters is strictly required for direct user creation. Never switching silently to invitation." }),
             { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
           );
         }
@@ -111,45 +117,25 @@ serve(async (req: Request) => {
           );
         }
 
-        let newUserId: string;
+        // Direct Auth creation with provided password
+        const { data: createData, error: createError } = await adminClient.auth.admin.createUser({
+          email: cleanEmail,
+          password: password,
+          email_confirm: true,
+          user_metadata: { name: cleanName },
+        });
 
-        // DIRECT USER CREATION (with password) vs. INVITATION DISPATCH (via email)
-        if (password && typeof password === "string" && password.length >= 8) {
-          const { data: createData, error: createError } = await adminClient.auth.admin.createUser({
-            email: cleanEmail,
-            password: password,
-            email_confirm: true,
-            user_metadata: { name: cleanName },
-          });
-
-          if (createError || !createData?.user) {
-            return new Response(
-              JSON.stringify({ error: createError?.message || "Failed to create user credentials in Auth service." }),
-              { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-            );
-          }
-          newUserId = createData.user.id;
-        } else {
-          // Invite via Supabase Auth Admin API
-          const { data: inviteData, error: inviteError } = await adminClient.auth.admin.inviteUserByEmail(
-            cleanEmail,
-            {
-              data: { name: cleanName },
-            }
+        if (createError || !createData?.user) {
+          return new Response(
+            JSON.stringify({ error: createError?.message || "Failed to create user credentials in Auth service." }),
+            { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
           );
-
-          if (inviteError || !inviteData?.user) {
-            return new Response(
-              JSON.stringify({ error: inviteError?.message || "Failed to dispatch invitation from Auth service." }),
-              { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-            );
-          }
-          newUserId = inviteData.user.id;
         }
 
-        // MANDATORY SECURITY RULE: All newly created users strictly receive initial EMPLOYEE role
-        // with zero company access (all_companies = false, allowed_companies = []).
-        // Elevated permissions and company scope must be explicitly assigned via Edit User.
+        const newUserId = createData.user.id;
+
+        // MANDATORY SECURITY RULE: Strict deny-by-default initial profile
+        // Role: EMPLOYEE, all_companies: false, allowed_companies: [], approval_status: PENDING
         const { error: profileUpsertError } = await adminClient
           .from("user_profiles")
           .upsert({
@@ -160,7 +146,7 @@ serve(async (req: Request) => {
             all_companies: false,
             allowed_companies: [],
             is_active: true,
-            approval_status: "APPROVED",
+            approval_status: "PENDING",
             updated_at: new Date().toISOString(),
           });
 
@@ -182,10 +168,99 @@ serve(async (req: Request) => {
         return new Response(
           JSON.stringify({
             success: true,
-            message: password 
-              ? `User ${cleanEmail} successfully created with initial EMPLOYEE role (zero company access).`
-              : `Invitation successfully sent to ${cleanEmail}. Assigned baseline role: EMPLOYEE (zero company access).`,
-            user: { id: newUserId, email: cleanEmail, name: cleanName, role: "EMPLOYEE" },
+            message: `User ${cleanEmail} successfully created with initial EMPLOYEE role and PENDING approval status.`,
+            user: { id: newUserId, email: cleanEmail, name: cleanName, role: "EMPLOYEE", approval_status: "PENDING" },
+          }),
+          { status: 201, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+
+      case "invite_user": {
+        const { email, name } = body;
+
+        if (!email || typeof email !== "string" || !EMAIL_REGEX.test(email.trim())) {
+          return new Response(
+            JSON.stringify({ error: "Validation Error: A valid email address is required for user invitation." }),
+            { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+          );
+        }
+
+        const cleanEmail = email.trim().toLowerCase();
+        const cleanName = (name && typeof name === "string" ? name.trim() : cleanEmail.split("@")[0]);
+
+        // Check if user already exists
+        const { data: existingProfiles, error: checkError } = await adminClient
+          .from("user_profiles")
+          .select("id, email")
+          .eq("email", cleanEmail);
+
+        if (checkError) {
+          return new Response(
+            JSON.stringify({ error: "Database error during user existence check: " + checkError.message }),
+            { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+          );
+        }
+
+        if (existingProfiles && existingProfiles.length > 0) {
+          return new Response(
+            JSON.stringify({ error: `User with email ${cleanEmail} already exists in the system.` }),
+            { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+          );
+        }
+
+        // Invite via Supabase Auth Admin API (dispatches email magic link)
+        const { data: inviteData, error: inviteError } = await adminClient.auth.admin.inviteUserByEmail(
+          cleanEmail,
+          {
+            data: { name: cleanName },
+          }
+        );
+
+        if (inviteError || !inviteData?.user) {
+          return new Response(
+            JSON.stringify({ error: inviteError?.message || "Failed to dispatch invitation from Auth service." }),
+            { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+          );
+        }
+
+        const newUserId = inviteData.user.id;
+
+        // MANDATORY SECURITY RULE: Strict deny-by-default initial profile
+        // Role: EMPLOYEE, all_companies: false, allowed_companies: [], approval_status: PENDING
+        const { error: profileUpsertError } = await adminClient
+          .from("user_profiles")
+          .upsert({
+            id: newUserId,
+            email: cleanEmail,
+            name: cleanName,
+            role: "EMPLOYEE",
+            all_companies: false,
+            allowed_companies: [],
+            is_active: true,
+            approval_status: "PENDING",
+            updated_at: new Date().toISOString(),
+          });
+
+        if (profileUpsertError) {
+          // Rollback created auth user if profile initialization fails
+          const { error: rollbackError } = await adminClient.auth.admin.deleteUser(newUserId);
+          if (rollbackError) {
+            console.error("CRITICAL: Failed to clean up orphaned Auth user after database profile creation failure:", rollbackError.message);
+          }
+          return new Response(
+            JSON.stringify({
+              error: "Failed to initialize user database profile: " + profileUpsertError.message,
+              rollback_performed: !rollbackError,
+            }),
+            { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+          );
+        }
+
+        return new Response(
+          JSON.stringify({
+            success: true,
+            message: `Invitation successfully sent to ${cleanEmail}. Assigned baseline role: EMPLOYEE with PENDING approval status.`,
+            user: { id: newUserId, email: cleanEmail, name: cleanName, role: "EMPLOYEE", approval_status: "PENDING" },
           }),
           { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
         );

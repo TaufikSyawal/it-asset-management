@@ -267,7 +267,53 @@ export async function rejectUser(
 }
 
 /**
- * Invite / Create new user via secure backend Edge Function
+ * Directly create new user with credentials via secure backend Edge Function
+ * Administrative operations strictly require Super Admin authorization on backend
+ * Requires a valid password of at least 8 characters. Never silently falls back to invitation.
+ */
+export async function createUser(payload: {
+  email: string;
+  password: string;
+  name?: string;
+}): Promise<{ success: boolean; message?: string; error?: string | null }> {
+  if (!isSupabaseConfigured()) {
+    return { success: false, error: "Database is not configured." };
+  }
+
+  const cleanEmail = payload.email.trim().toLowerCase();
+  const cleanName = payload.name?.trim() || cleanEmail.split("@")[0];
+
+  if (!payload.password || typeof payload.password !== "string" || payload.password.length < 8) {
+    return { success: false, error: "Validation Error: A password with at least 8 characters is strictly required for direct user creation." };
+  }
+
+  try {
+    const { data: edgeRes, error: edgeErr } = await supabase.functions.invoke("admin-user-ops", {
+      body: {
+        action: "create_user",
+        email: cleanEmail,
+        password: payload.password,
+        name: cleanName,
+      },
+    });
+
+    if (edgeErr || !edgeRes || edgeRes.error) {
+      const errMsg = edgeRes?.error || edgeErr?.message || "Failed to create user via administrative Edge Function.";
+      console.error("Administrative Edge Function error during create:", errMsg);
+      return { success: false, error: errMsg };
+    }
+
+    return {
+      success: true,
+      message: edgeRes.message || `User ${cleanEmail} successfully created.`,
+    };
+  } catch (err: any) {
+    return { success: false, error: err.message || "Failed to create user via administrative Edge Function." };
+  }
+}
+
+/**
+ * Invite new user via secure backend Edge Function (email magic link)
  * Administrative operations strictly require Super Admin authorization on backend
  */
 export async function inviteUser(payload: {
