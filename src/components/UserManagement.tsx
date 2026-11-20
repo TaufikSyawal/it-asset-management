@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import AccessDeniedView from "./views/AccessDeniedView";
 import {
   UserRole,
   UserProfileDTO,
@@ -47,7 +48,9 @@ interface UserManagementProps {
   companies: CompanyDTO[];
   employees: EmployeeDTO[];
   currentUser: UserSession | null;
+  initialTab?: "ALL" | "PENDING";
   onRefreshMetadata?: () => void;
+  onReturnToLanding?: () => void;
 }
 
 const ROLES: UserRole[] = [
@@ -72,8 +75,21 @@ export default function UserManagement({
   companies,
   employees,
   currentUser,
+  initialTab = "ALL",
   onRefreshMetadata,
+  onReturnToLanding,
 }: UserManagementProps) {
+  // Enforce Super Admin authorization check before rendering or fetching
+  if (currentUser?.role !== "SUPER_ADMIN") {
+    return (
+      <AccessDeniedView
+        requestedModule="User Management & RBAC Governance"
+        currentRole={currentUser?.role || "EMPLOYEE"}
+        onReturnToLanding={onReturnToLanding || (() => {})}
+      />
+    );
+  }
+
   const [users, setUsers] = useState<UserProfileDTO[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -82,7 +98,7 @@ export default function UserManagement({
   // Filters
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState("ALL");
-  const [statusFilter, setStatusFilter] = useState("ALL");
+  const [statusFilter, setStatusFilter] = useState(initialTab === "PENDING" ? "PENDING" : "ALL");
 
   // Modals
   const [isInviteModalOpen, setIsInviteModalOpen] = useState(false);

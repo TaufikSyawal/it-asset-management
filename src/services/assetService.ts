@@ -750,3 +750,43 @@ export async function computeStats(companyId?: string): Promise<DashboardStats> 
   }
 }
 
+/**
+ * Fetch immutable historical audit logs for compliance oversight
+ */
+export async function getAuditLogs(filters?: { companyId?: string; limit?: number }): Promise<any[]> {
+  if (isSupabaseConfigured()) {
+    try {
+      let query = supabase
+        .from("asset_histories")
+        .select(`
+          id,
+          asset_id,
+          action,
+          notes,
+          performed_by,
+          created_at,
+          asset:assets (
+            id,
+            asset_tag,
+            asset_name,
+            company:companies (id, code, name)
+          )
+        `)
+        .order("created_at", { ascending: false })
+        .limit(filters?.limit || 100);
+
+      const { data, error } = await query;
+      if (error) {
+        console.warn("Failed to load audit logs from Supabase:", error);
+        return [];
+      }
+      return data || [];
+    } catch (err) {
+      console.warn("Error fetching audit logs:", err);
+      return [];
+    }
+  }
+  return [];
+}
+
+

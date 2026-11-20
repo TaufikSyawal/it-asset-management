@@ -27,6 +27,8 @@ export default function AssetModal({
 }: AssetModalProps) {
   const permissions = ROLE_PERMISSIONS[currentRole];
   const isEditing = !!assetToEdit;
+  const canEditHardware = isEditing ? permissions.canEditAssets : permissions.canCreateAssets;
+  const canEditFinancials = permissions.canEditFinancials;
 
   const [formData, setFormData] = useState({
     assetTag: "",
@@ -178,6 +180,15 @@ export default function AssetModal({
             </div>
           )}
 
+          {!canEditHardware && canEditFinancials && (
+            <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-800 text-xs flex items-center gap-2">
+              <ShieldAlert className="w-4 h-4 shrink-0 text-emerald-600" />
+              <span>
+                <strong>Finance Role:</strong> Hardware specifications are locked. You are authorized to update asset financial acquisition costs and depreciation parameters.
+              </span>
+            </div>
+          )}
+
           {/* Section 1: Identification */}
           <div>
             <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3 flex items-center gap-1.5">
@@ -191,10 +202,11 @@ export default function AssetModal({
                 <input
                   type="text"
                   required
+                  disabled={!canEditHardware}
                   value={formData.assetTag}
                   onChange={(e) => setFormData({ ...formData, assetTag: e.target.value })}
                   placeholder="e.g. GMD-LPT-001"
-                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-mono font-medium focus:ring-2 focus:ring-brand-500 focus:outline-hidden"
+                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-mono font-medium focus:ring-2 focus:ring-brand-500 focus:outline-hidden disabled:bg-slate-100 disabled:text-slate-500"
                 />
               </div>
 
@@ -204,9 +216,10 @@ export default function AssetModal({
                 </label>
                 <select
                   required
+                  disabled={!canEditHardware}
                   value={formData.companyId}
                   onChange={(e) => setFormData({ ...formData, companyId: e.target.value })}
-                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-medium focus:ring-2 focus:ring-brand-500 focus:outline-hidden"
+                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-medium focus:ring-2 focus:ring-brand-500 focus:outline-hidden disabled:bg-slate-100 disabled:text-slate-500"
                 >
                   {companies.map((c) => (
                     <option key={c.id} value={c.id}>
@@ -222,9 +235,10 @@ export default function AssetModal({
                 </label>
                 <select
                   required
+                  disabled={!canEditHardware}
                   value={formData.category}
                   onChange={(e) => setFormData({ ...formData, category: e.target.value as AssetCategory })}
-                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-medium focus:ring-2 focus:ring-brand-500 focus:outline-hidden"
+                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-medium focus:ring-2 focus:ring-brand-500 focus:outline-hidden disabled:bg-slate-100 disabled:text-slate-500"
                 >
                   <option value="LAPTOP">Laptop</option>
                   <option value="DESKTOP">Desktop</option>
@@ -243,10 +257,11 @@ export default function AssetModal({
                 </label>
                 <input
                   type="text"
+                  disabled={!canEditHardware}
                   value={formData.laptopCode}
                   onChange={(e) => setFormData({ ...formData, laptopCode: e.target.value })}
                   placeholder="e.g. GMD-DEV-04"
-                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs focus:ring-2 focus:ring-brand-500 focus:outline-hidden"
+                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs focus:ring-2 focus:ring-brand-500 focus:outline-hidden disabled:bg-slate-100 disabled:text-slate-500"
                 />
               </div>
 
@@ -257,10 +272,11 @@ export default function AssetModal({
                 <input
                   type="text"
                   required
+                  disabled={!canEditHardware}
                   value={formData.assetName}
                   onChange={(e) => setFormData({ ...formData, assetName: e.target.value })}
                   placeholder="e.g. ThinkPad T14 Gen 4 / MacBook Pro 16 M3 Max"
-                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-medium focus:ring-2 focus:ring-brand-500 focus:outline-hidden"
+                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-medium focus:ring-2 focus:ring-brand-500 focus:outline-hidden disabled:bg-slate-100 disabled:text-slate-500"
                 />
               </div>
             </div>
@@ -279,10 +295,11 @@ export default function AssetModal({
                 <input
                   type="text"
                   required
+                  disabled={!canEditHardware}
                   value={formData.model}
                   onChange={(e) => setFormData({ ...formData, model: e.target.value })}
                   placeholder="e.g. 21AH001NUS / A2485"
-                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs focus:ring-2 focus:ring-brand-500 focus:outline-hidden"
+                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs focus:ring-2 focus:ring-brand-500 focus:outline-hidden disabled:bg-slate-100 disabled:text-slate-500"
                 />
               </div>
 
@@ -293,10 +310,11 @@ export default function AssetModal({
                 <input
                   type="text"
                   required
+                  disabled={!canEditHardware}
                   value={formData.cpu}
                   onChange={(e) => setFormData({ ...formData, cpu: e.target.value })}
                   placeholder="e.g. Intel Core i7-1365U / M3 Pro"
-                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs focus:ring-2 focus:ring-brand-500 focus:outline-hidden"
+                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs focus:ring-2 focus:ring-brand-500 focus:outline-hidden disabled:bg-slate-100 disabled:text-slate-500"
                 />
               </div>
 
@@ -307,10 +325,11 @@ export default function AssetModal({
                 <input
                   type="text"
                   required
+                  disabled={!canEditHardware}
                   value={formData.ram}
                   onChange={(e) => setFormData({ ...formData, ram: e.target.value })}
                   placeholder="e.g. 32 GB DDR5"
-                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs focus:ring-2 focus:ring-brand-500 focus:outline-hidden"
+                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs focus:ring-2 focus:ring-brand-500 focus:outline-hidden disabled:bg-slate-100 disabled:text-slate-500"
                 />
               </div>
 
@@ -320,10 +339,11 @@ export default function AssetModal({
                 </label>
                 <input
                   type="text"
+                  disabled={!canEditHardware}
                   value={formData.serialNumber}
                   onChange={(e) => setFormData({ ...formData, serialNumber: e.target.value })}
                   placeholder="Leave empty if unrecorded"
-                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-mono focus:ring-2 focus:ring-brand-500 focus:outline-hidden"
+                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-mono focus:ring-2 focus:ring-brand-500 focus:outline-hidden disabled:bg-slate-100 disabled:text-slate-500"
                 />
               </div>
 
@@ -333,10 +353,11 @@ export default function AssetModal({
                 </label>
                 <input
                   type="text"
+                  disabled={!canEditHardware}
                   value={formData.macAddress}
                   onChange={(e) => setFormData({ ...formData, macAddress: e.target.value })}
                   placeholder="e.g. 3C:52:82:11:45:90"
-                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-mono focus:ring-2 focus:ring-brand-500 focus:outline-hidden"
+                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-mono focus:ring-2 focus:ring-brand-500 focus:outline-hidden disabled:bg-slate-100 disabled:text-slate-500"
                 />
               </div>
 
@@ -345,9 +366,10 @@ export default function AssetModal({
                   Physical Condition
                 </label>
                 <select
+                  disabled={!canEditHardware}
                   value={formData.physicalCondition}
                   onChange={(e) => setFormData({ ...formData, physicalCondition: e.target.value as PhysicalCondition })}
-                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-medium focus:ring-2 focus:ring-brand-500 focus:outline-hidden"
+                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-medium focus:ring-2 focus:ring-brand-500 focus:outline-hidden disabled:bg-slate-100 disabled:text-slate-500"
                 >
                   <option value="EXCELLENT">Excellent (Like New)</option>
                   <option value="GOOD">Good (Normal Wear)</option>
@@ -370,9 +392,10 @@ export default function AssetModal({
                   Operational Status
                 </label>
                 <select
+                  disabled={!canEditHardware}
                   value={formData.status}
                   onChange={(e) => setFormData({ ...formData, status: e.target.value as AssetStatus })}
-                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-medium focus:ring-2 focus:ring-brand-500 focus:outline-hidden"
+                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-medium focus:ring-2 focus:ring-brand-500 focus:outline-hidden disabled:bg-slate-100 disabled:text-slate-500"
                 >
                   <option value="AVAILABLE">Available (In Storage)</option>
                   <option value="IN_USE">In Use (Assigned)</option>
@@ -386,6 +409,7 @@ export default function AssetModal({
                   Assigned Employee
                 </label>
                 <select
+                  disabled={!canEditHardware}
                   value={formData.assignedEmployeeId}
                   onChange={(e) => {
                     const empId = e.target.value;
@@ -395,7 +419,7 @@ export default function AssetModal({
                       status: empId ? "IN_USE" : formData.status === "IN_USE" ? "AVAILABLE" : formData.status,
                     });
                   }}
-                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-medium focus:ring-2 focus:ring-brand-500 focus:outline-hidden"
+                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-medium focus:ring-2 focus:ring-brand-500 focus:outline-hidden disabled:bg-slate-100 disabled:text-slate-500"
                 >
                   <option value="">— Unassigned (Available in Pool) —</option>
                   {employees.map((emp) => (
@@ -413,10 +437,11 @@ export default function AssetModal({
                 <input
                   type="text"
                   required
+                  disabled={!canEditHardware}
                   value={formData.location}
                   onChange={(e) => setFormData({ ...formData, location: e.target.value })}
                   placeholder="e.g. HQ Floor 3 - Software Lab"
-                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs focus:ring-2 focus:ring-brand-500 focus:outline-hidden"
+                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs focus:ring-2 focus:ring-brand-500 focus:outline-hidden disabled:bg-slate-100 disabled:text-slate-500"
                 />
               </div>
             </div>
@@ -437,10 +462,11 @@ export default function AssetModal({
                 </label>
                 <input
                   type="text"
+                  disabled={!canEditHardware}
                   value={formData.laptopAccount}
                   onChange={(e) => setFormData({ ...formData, laptopAccount: e.target.value })}
                   placeholder="e.g. LOCAL-ADMIN / GMD-WKS-02"
-                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs focus:ring-2 focus:ring-brand-500 focus:outline-hidden"
+                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs focus:ring-2 focus:ring-brand-500 focus:outline-hidden disabled:bg-slate-100 disabled:text-slate-500"
                 />
               </div>
 
@@ -450,10 +476,11 @@ export default function AssetModal({
                 </label>
                 <input
                   type="text"
+                  disabled={!canEditHardware}
                   value={formData.username}
                   onChange={(e) => setFormData({ ...formData, username: e.target.value })}
                   placeholder="e.g. sarah.wijaya"
-                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs focus:ring-2 focus:ring-brand-500 focus:outline-hidden"
+                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs focus:ring-2 focus:ring-brand-500 focus:outline-hidden disabled:bg-slate-100 disabled:text-slate-500"
                 />
               </div>
             </div>

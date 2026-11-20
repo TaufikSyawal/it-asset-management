@@ -18,9 +18,15 @@ alter table public.user_profiles add column if not exists is_active boolean not 
 create index if not exists idx_user_profiles_is_active on public.user_profiles(is_active);
 
 -- Ensure registration approval status column exists on user_profiles
--- Existing accounts default to 'APPROVED' so existing users (e.g. Super Admin) are never locked out
-alter table public.user_profiles add column if not exists approval_status text not null default 'APPROVED' check (approval_status in ('PENDING', 'APPROVED', 'REJECTED'));
+-- Step 1: Add column with explicit default 'PENDING' to enforce zero-trust deny-by-default for all newly inserted profiles
+alter table public.user_profiles add column if not exists approval_status text not null default 'PENDING' check (approval_status in ('PENDING', 'APPROVED', 'REJECTED'));
 create index if not exists idx_user_profiles_approval_status on public.user_profiles(approval_status);
+
+-- Step 2: Explicitly preserve existing pre-migration accounts (e.g. original Super Admin syawalludint@gmail.com) as APPROVED
+update public.user_profiles set approval_status = 'APPROVED' where role = 'SUPER_ADMIN';
+
+-- Step 3: Strictly enforce deny-by-default: ensure the column default remains 'PENDING'
+alter table public.user_profiles alter column approval_status set default 'PENDING';
 
 -- Ensure company active status column exists on companies
 alter table public.companies add column if not exists is_active boolean not null default true;
@@ -606,6 +612,68 @@ create policy "Super Admins can delete profiles"
   to authenticated
   using (public.get_current_role() = 'SUPER_ADMIN');
 
+-- 7.4 Employees Table RLS (Strict Non-Admin Isolation)
+-- Non-EMPLOYEE roles view within company scope; EMPLOYEE can ONLY view their own record
+drop policy if exists "Employees selectable by company members" on public.employees;
+create policy "Employees selectable by company members"
+  on public.employees for select
+  to authenticated
+  using (
+    public.can_access_company(company_id)
+    and (
+      public.get_current_role() != 'EMPLOYEE'
+      or id = public.get_current_employee_id()
+    )
+  );
+
+-- 7.5 Asset Assignments Table RLS (Strict Non-Admin Isolation)
+-- Non-EMPLOYEE roles view within company scope; EMPLOYEE can ONLY view their own assignments
+drop policy if exists "Assignments selectable by company members" on public.asset_assignments;
+create policy "Assignments selectable by company members"
+  on public.asset_assignments for select
+  to authenticated
+  using (
+    exists (
+      select 1 from public.assets a
+      where a.id = asset_id and public.can_access_company(a.company_id)
+    )
+    and (
+      public.get_current_role() != 'EMPLOYEE'
+      or employee_id = public.get_current_employee_id()
+    )
+  );
+
+-- 7.6 Asset Histories Table RLS (Strict Non-Admin Isolation)
+-- Non-EMPLOYEE roles view within company scope; EMPLOYEE can ONLY view history of own assigned equipment
+drop policy if exists "Histories selectable by company members" on public.asset_histories;
+create policy "Histories selectable by company members"
+  on public.asset_histories for select
+  to authenticated
+  using (
+    exists (
+      select 1 from public.assets a
+      where a.id = asset_id and public.can_access_company(a.company_id)
+      and (
+        public.get_current_role() != 'EMPLOYEE'
+        or a.assigned_employee_id = public.get_current_employee_id()
+      )
+    )
+  );
+
+-- 7.7 Assets Table RLS (Strict Employee Self-Custody Isolation)
+-- Non-EMPLOYEE roles view within company scope; EMPLOYEE can ONLY view their own assigned hardware
+drop policy if exists "Assets selectable by company members" on public.assets;
+create policy "Assets selectable by company members"
+  on public.assets for select
+  to authenticated
+  using (
+    public.can_access_company(company_id)
+    and (
+      public.get_current_role() != 'EMPLOYEE'
+      or assigned_employee_id = public.get_current_employee_id()
+    )
+  );
+
 -- ------------------------------------------------------------------------------
 -- 8. SECURE AUTH NEW-USER TRIGGER (PERMANENTLY DISABLE AUTO-ELEVATION)
 -- All new users strictly default to EMPLOYEE with zero company access
@@ -655,6 +723,10 @@ create trigger on_auth_user_created
 -- ------------------------------------------------------------------------------
 -- 9. STRICT LEAST-PRIVILEGE GRANTS & PRIVILEGE HARDENING
 -- ------------------------------------------------------------------------------
+
+-- Table permissions: assets (SELECT granted to authenticated for assets_view with security_invoker = true and RLS)
+grant select on public.assets to authenticated;
+grant select on public.assets_view to authenticated;
 
 -- Table permissions: user_profiles (Direct client INSERT is forbidden; profile creation via trigger/service_role)
 revoke all on public.user_profiles from public, anon;

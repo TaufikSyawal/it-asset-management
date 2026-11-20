@@ -1100,7 +1100,7 @@ create trigger on_auth_user_created
 -- ==============================================================================
 grant usage on schema public to anon, authenticated;
 grant select, insert, update, delete on all tables in schema public to authenticated;
-revoke select on public.assets from authenticated; -- Direct SELECT on base table is revoked to enforce assets_view masking
+grant select on public.assets to authenticated; -- Required for assets_view with (security_invoker = true) and table RLS
 grant select on public.assets_view to authenticated;
 grant select on public.companies to anon;
 grant select on public.assets_view to anon;

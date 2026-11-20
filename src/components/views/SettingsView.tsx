@@ -28,6 +28,7 @@ import {
   toggleCompanyStatus,
 } from "@/services/companyService";
 import { ROLE_PERMISSIONS } from "@/lib/permissions";
+import AccessDeniedView from "./AccessDeniedView";
 
 interface SettingsViewProps {
   currentRole: UserRole;
@@ -46,6 +47,17 @@ export default function SettingsView({
   employees = [],
   currentUser = null,
 }: SettingsViewProps) {
+  // Enforce Super Admin authorization check
+  if (currentRole !== "SUPER_ADMIN") {
+    return (
+      <AccessDeniedView
+        requestedModule="System Settings & Governance"
+        currentRole={currentRole}
+        onReturnToLanding={() => {}}
+      />
+    );
+  }
+
   const [activeTab, setActiveTab] = useState<"users" | "companies" | "system">("users");
   const [healthData, setHealthData] = useState<any>(null);
   const [loading, setLoading] = useState(false);
@@ -498,7 +510,13 @@ export default function SettingsView({
                 </div>
               </div>
 
-              <RoleSelector currentRole={currentRole} onRoleChange={onRoleChange} />
+              {!isCloud && !currentUser ? (
+                <RoleSelector currentRole={currentRole} onRoleChange={onRoleChange} />
+              ) : (
+                <span className="px-2.5 py-1 rounded-lg text-xs font-bold bg-purple-100 text-purple-800 border border-purple-200">
+                  Enforced: Super Admin
+                </span>
+              )}
             </div>
 
             <div className="p-3 bg-slate-50 rounded-xl border border-slate-100 text-xs text-slate-600 space-y-1">

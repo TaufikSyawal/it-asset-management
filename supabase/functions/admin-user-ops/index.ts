@@ -146,9 +146,15 @@ serve(async (req: Request) => {
 
         if (profileUpsertError) {
           // Rollback created auth user if profile initialization fails
-          await adminClient.auth.admin.deleteUser(newUserId);
+          const { error: rollbackError } = await adminClient.auth.admin.deleteUser(newUserId);
+          if (rollbackError) {
+            console.error("CRITICAL: Failed to clean up orphaned Auth user after database profile creation failure:", rollbackError.message);
+          }
           return new Response(
-            JSON.stringify({ error: "Failed to initialize user database profile: " + profileUpsertError.message }),
+            JSON.stringify({
+              error: "Failed to initialize user database profile: " + profileUpsertError.message,
+              rollback_performed: !rollbackError,
+            }),
             { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
           );
         }
@@ -278,14 +284,22 @@ serve(async (req: Request) => {
           );
         }
 
-        // Safety: Protect last active Super Admin from deletion
-        const { data: targetProfile } = await adminClient
+        // 1. Fetch target profile
+        const { data: targetProfile, error: targetError } = await adminClient
           .from("user_profiles")
-          .select("role, is_active")
+          .select("id, email, name, role, is_active, approval_status, all_companies, allowed_companies, employee_id")
           .eq("id", userId)
           .single();
 
-        if (targetProfile?.role === "SUPER_ADMIN" && targetProfile.is_active) {
+        if (targetError || !targetProfile) {
+          return new Response(
+            JSON.stringify({ error: "User profile not found in database: " + (targetError?.message || "User does not exist") }),
+            { status: 404, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+          );
+        }
+
+        // 2. Safety: Protect last active Super Admin from deletion
+        if (targetProfile.role === "SUPER_ADMIN" && targetProfile.is_active) {
           const { count: activeAdminCount } = await adminClient
             .from("user_profiles")
             .select("id", { count: "exact", head: true })
@@ -303,24 +317,193 @@ serve(async (req: Request) => {
           }
         }
 
-        // Delete from user_profiles as authenticated Super Admin caller, then auth.users
-        const { error: profileDeleteError } = await callerClient.from("user_profiles").delete().eq("id", userId);
-        if (profileDeleteError) {
+        // PHASE 1: PRE-DELETION REVOCATION (Tombstone & Privilege Strip)
+        // Before contacting the external Auth service, immediately deactivate and strip all permissions
+        // from the database profile. If anything fails subsequently, the user account has ZERO permissions.
+        const { error: prepError } = await adminClient
+          .from("user_profiles")
+          .update({
+            is_active: false,
+            approval_status: "REJECTED",
+            all_companies: false,
+            allowed_companies: [],
+            role: "EMPLOYEE",
+            employee_id: null,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", userId);
+
+        if (prepError) {
           return new Response(
-            JSON.stringify({ error: "Failed to delete user profile: " + profileDeleteError.message }),
-            { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+            JSON.stringify({
+              error: "Failed to initiate safe deletion lock: " + prepError.message,
+              phase: "pre_deletion_lock",
+              status: "aborted_cleanly",
+            }),
+            { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
           );
         }
 
+        // PHASE 2: AUTH SERVICE DELETION
         const { error: deleteAuthError } = await adminClient.auth.admin.deleteUser(userId);
+
+        // FAILURE SCENARIO 1: Auth Deletion Fails
+        // Recovery / Compensation: Restore the original database profile state so no partial deletion occurs
         if (deleteAuthError) {
-          console.warn("Auth deletion note:", deleteAuthError.message);
+          console.error("Auth deletion failed; executing compensation to restore profile state:", deleteAuthError.message);
+          const { error: rollbackProfileError } = await adminClient
+            .from("user_profiles")
+            .update({
+              is_active: targetProfile.is_active,
+              approval_status: targetProfile.approval_status,
+              all_companies: targetProfile.all_companies,
+              allowed_companies: targetProfile.allowed_companies,
+              role: targetProfile.role,
+              employee_id: targetProfile.employee_id,
+              updated_at: new Date().toISOString(),
+            })
+            .eq("id", userId);
+
+          if (rollbackProfileError) {
+            console.error("CRITICAL: Compensation profile restoration failed. User remains safely quarantined in locked state:", rollbackProfileError.message);
+            await adminClient.from("user_role_history").insert({
+              user_id: userId,
+              user_email: targetProfile.email,
+              action: "DELETE_COMPENSATION_FAILED",
+              changed_by: callerUser.id,
+              changed_by_name: callerProfile.name || "Super Admin",
+              old_role: targetProfile.role,
+              new_role: "EMPLOYEE",
+              old_all_companies: targetProfile.all_companies,
+              new_all_companies: false,
+              old_is_active: targetProfile.is_active,
+              new_is_active: false,
+              notes: `Auth deletion failed (${deleteAuthError.message}) AND compensation failed (${rollbackProfileError.message}). Profile remains safely quarantined/locked.`,
+            });
+            return new Response(
+              JSON.stringify({
+                error: "Auth deletion failed, and compensation profile rollback also failed. Account remains securely quarantined with zero privileges.",
+                phase: "auth_deletion_and_compensation",
+                auth_deleted: false,
+                compensation_performed: false,
+                profile_restored: false,
+                quarantined: true,
+                auth_error: deleteAuthError.message,
+                compensation_error: rollbackProfileError.message,
+              }),
+              { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+            );
+          }
+
+          return new Response(
+            JSON.stringify({
+              error: "Failed to delete user credentials from Auth service: " + deleteAuthError.message,
+              phase: "auth_deletion",
+              compensation_performed: true,
+              profile_restored: true,
+            }),
+            { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+          );
+        }
+
+        // PHASE 3: DATABASE PROFILE DELETION (with Retries and Reconciliation Tombstone)
+        // Auth deletion succeeded; now permanently delete the database profile
+        let dbDeleted = false;
+        let lastDbError: any = null;
+
+        for (let attempt = 1; attempt <= 3; attempt++) {
+          const { error: delError } = await adminClient
+            .from("user_profiles")
+            .delete()
+            .eq("id", userId);
+
+          if (!delError) {
+            dbDeleted = true;
+            break;
+          }
+          lastDbError = delError;
+          await new Promise((r) => setTimeout(r, 100 * attempt));
+        }
+
+        // FAILURE SCENARIO 2: Database Profile Deletion Fails after Auth Deletion Succeeded
+        // Note: Auth credentials are permanently gone, so the user CANNOT log in.
+        // Recovery: The profile was already stripped of all roles, all companies, and deactivated in Phase 1.
+        // We log a tombstone reconciliation record into audit history.
+        if (!dbDeleted) {
+          console.error("CRITICAL: Database profile deletion failed after Auth credentials deleted. Profile is quarantined/tombstoned:", lastDbError?.message);
+
+          await adminClient.from("user_role_history").insert({
+            user_id: userId,
+            user_email: targetProfile.email,
+            action: "DELETE_PARTIAL_TOMBSTONE",
+            changed_by: callerUser.id,
+            changed_by_name: callerProfile.name || "Super Admin",
+            old_role: targetProfile.role,
+            new_role: "EMPLOYEE",
+            old_all_companies: targetProfile.all_companies,
+            new_all_companies: false,
+            old_is_active: targetProfile.is_active,
+            new_is_active: false,
+            notes: "Partial failure: Auth deleted, profile tombstoned. Error: " + (lastDbError?.message || "Unknown db error"),
+          });
+
+          return new Response(
+            JSON.stringify({
+              error: "Partial failure: Auth credentials were deleted, but database profile deletion failed after 3 retries.",
+              phase: "database_deletion",
+              auth_deleted: true,
+              profile_deleted: false,
+              quarantined: true,
+              reconciliation_action: "Account quarantined with zero permissions. Run reconcile_orphans to purge.",
+              details: lastDbError?.message,
+            }),
+            { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+          );
         }
 
         return new Response(
           JSON.stringify({
             success: true,
-            message: "User account and credentials have been permanently deleted.",
+            message: `User account (${targetProfile.email}) and authentication credentials have been permanently deleted.`,
+            deleted_user_id: userId,
+          }),
+          { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+
+      case "reconcile_orphans": {
+        // Find user_profiles where approval_status = 'REJECTED' or is_active = false that have no Auth account
+        const { data: candidates, error: candidateError } = await adminClient
+          .from("user_profiles")
+          .select("id, email, approval_status, is_active")
+          .or("approval_status.eq.REJECTED,is_active.eq.false");
+
+        if (candidateError) {
+          return new Response(
+            JSON.stringify({ error: "Failed to scan for orphaned profiles: " + candidateError.message }),
+            { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+          );
+        }
+
+        const reconciled = [];
+        for (const candidate of (candidates || [])) {
+          const { data: authUser, error: authGetError } = await adminClient.auth.admin.getUserById(candidate.id);
+          if (authGetError || !authUser?.user) {
+            const { error: purgeError } = await adminClient
+              .from("user_profiles")
+              .delete()
+              .eq("id", candidate.id);
+            if (!purgeError) {
+              reconciled.push({ id: candidate.id, email: candidate.email });
+            }
+          }
+        }
+
+        return new Response(
+          JSON.stringify({
+            success: true,
+            reconciled_count: reconciled.length,
+            reconciled_profiles: reconciled,
           }),
           { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
         );

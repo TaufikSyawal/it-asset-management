@@ -55,11 +55,13 @@ export default function RoleSelector({
   onRoleChange,
   authenticatedUser,
   onSignOut,
+  onNavigateToProfile,
 }: {
   currentRole: UserRole;
   onRoleChange: (newRole: UserRole) => void;
   authenticatedUser?: UserSession | null;
   onSignOut?: () => void;
+  onNavigateToProfile?: () => void;
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const activeOption = ROLES.find((r) => r.role === currentRole) || ROLES[0];
@@ -121,8 +123,20 @@ export default function RoleSelector({
                 </div>
               </div>
 
-              {onSignOut && (
-                <div className="pt-1 px-1">
+              <div className="pt-1 px-1">
+                {onNavigateToProfile && (
+                  <button
+                    onClick={() => {
+                      setIsOpen(false);
+                      onNavigateToProfile();
+                    }}
+                    className="w-full text-left px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 rounded-lg flex items-center gap-2 transition-colors mb-0.5"
+                  >
+                    <UserIcon className="w-3.5 h-3.5 text-slate-500" />
+                    <span>My Profile & Security</span>
+                  </button>
+                )}
+                {onSignOut && (
                   <button
                     onClick={() => {
                       setIsOpen(false);
@@ -133,8 +147,8 @@ export default function RoleSelector({
                     <LogOut className="w-3.5 h-3.5 text-rose-500" />
                     <span>Sign Out</span>
                   </button>
-                </div>
-              )}
+                )}
+              </div>
             </div>
           </>
         )}

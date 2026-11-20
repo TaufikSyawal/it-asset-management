@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback, useRef } from "react";
-import Sidebar, { NavView } from "@/components/Sidebar";
+import Sidebar from "@/components/Sidebar";
 import TopNav from "@/components/TopNav";
 import DbStatusBanner from "@/components/DbStatusBanner";
 import AuthModal from "@/components/AuthModal";
@@ -9,13 +9,21 @@ import AuthModal from "@/components/AuthModal";
 // Views
 import ManagementOverview from "@/components/views/ManagementOverview";
 import ITOperationsOverview from "@/components/views/ITOperationsOverview";
+import FinancialOverview from "@/components/views/FinancialOverview";
+import AuditOverview from "@/components/views/AuditOverview";
 import AssetInventoryView from "@/components/views/AssetInventoryView";
 import EmployeesView from "@/components/views/EmployeesView";
 import AssignmentsView from "@/components/views/AssignmentsView";
 import MaintenanceView from "@/components/views/MaintenanceView";
 import StockOpnameView from "@/components/views/StockOpnameView";
 import ReportsView from "@/components/views/ReportsView";
+import AuditHistoryView from "@/components/views/AuditHistoryView";
+import CompanyManagementView from "@/components/views/CompanyManagementView";
+import UserManagement from "@/components/UserManagement";
 import SettingsView from "@/components/views/SettingsView";
+import EmployeeDashboardView from "@/components/views/EmployeeDashboardView";
+import ProfileView from "@/components/views/ProfileView";
+import AccessDeniedView from "@/components/views/AccessDeniedView";
 
 // Modals & Drawers
 import AssetModal from "@/components/AssetModal";
@@ -24,25 +32,34 @@ import AssetDetailDrawer from "@/components/AssetDetailDrawer";
 import ExcelImportModal from "@/components/ExcelImportModal";
 import QRLabelModal from "@/components/QRLabelModal";
 
-// Types & Services
+// Types, Permissions & Services
 import { AssetDTO, CompanyDTO, EmployeeDTO, UserRole, AssignmentAction, UserSession } from "@/types";
+import {
+  NavView,
+  isViewAllowed,
+  getDefaultLandingView,
+  ROLE_METADATA,
+  ROLE_PERMISSIONS,
+} from "@/lib/permissions";
 import { getCompanies } from "@/services/companyService";
 import { getEmployees } from "@/services/employeeService";
 import { getAssets, getAssetById, archiveAsset, createEmptyStats } from "@/services/assetService";
 import { getUserProfile, signOut, onAuthStateChange } from "@/services/authService";
 import { registerAutoSyncListener, getOfflineScans, syncOfflineScans } from "@/services/offlineSyncService";
+import { getUsers } from "@/services/userManagementService";
 import { isSupabaseConfigured } from "@/lib/supabase";
 
 export default function AppShell() {
-  // Navigation & Layout
-  const [activeView, setActiveView] = useState<NavView>("management");
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
-
   // Authentication & RBAC
   const [authenticatedUser, setAuthenticatedUser] = useState<UserSession | null>(null);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [currentRole, setCurrentRole] = useState<UserRole>("SUPER_ADMIN");
+
+  // Navigation & Layout
+  const [activeView, setActiveView] = useState<NavView>("management");
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [pendingApprovalCount, setPendingApprovalCount] = useState(0);
 
   // Metadata & Tenant
   const [companies, setCompanies] = useState<CompanyDTO[]>([]);
@@ -98,7 +115,7 @@ export default function AppShell() {
   const [isLabelModalOpen, setIsLabelModalOpen] = useState(false);
   const [assetsToPrint, setAssetsToPrint] = useState<AssetDTO[]>([]);
 
-  // 1. Fetch metadata (companies, employees) - completely stable reference
+  // 1. Fetch metadata (companies, employees)
   const fetchMetadata = useCallback(async () => {
     try {
       const [compData, empData] = await Promise.all([
@@ -111,6 +128,19 @@ export default function AppShell() {
       console.error("Error fetching metadata:", err);
     }
   }, []);
+
+  // Fetch pending approval registrations for Super Admin badge
+  const fetchPendingCount = useCallback(async () => {
+    if (currentRole === "SUPER_ADMIN" && isSupabaseConfigured()) {
+      try {
+        const userList = await getUsers();
+        const pending = userList.filter((u) => u.approvalStatus === "PENDING").length;
+        setPendingApprovalCount(pending);
+      } catch (err) {
+        // Non-blocking
+      }
+    }
+  }, [currentRole]);
 
   // 2. Fetch assets & statistics with in-flight request tracking
   const activeRequestIdRef = useRef(0);
@@ -152,7 +182,7 @@ export default function AppShell() {
     }
   }, [debouncedSearch, selectedCompanyId, statusFilter, categoryFilter, duplicateOnly, currentPage]);
 
-  // 3. SINGLE, permanent Auth subscription mounted once on app load
+  // 3. SINGLE permanent Auth subscription mounted once on app load
   useEffect(() => {
     let mounted = true;
 
@@ -164,6 +194,9 @@ export default function AppShell() {
             setAuthenticatedUser(user);
             setCurrentRole(user.role);
             setIsAuthModalOpen(false);
+            // Route to user's authorized role workspace landing page
+            const defaultLanding = getDefaultLandingView(user.role);
+            setActiveView(defaultLanding);
           } else {
             setIsAuthModalOpen(true);
           }
@@ -181,6 +214,8 @@ export default function AppShell() {
           setAuthenticatedUser(user);
           setCurrentRole(user.role);
           setIsAuthModalOpen(false);
+          const defaultLanding = getDefaultLandingView(user.role);
+          setActiveView((prev) => (isViewAllowed(user.role, prev) ? prev : defaultLanding));
         }
       });
 
@@ -214,23 +249,31 @@ export default function AppShell() {
         .then((res) => res.json())
         .then((data) => {
           if (!mounted) return;
-          if (data.user?.role) setCurrentRole(data.user.role);
+          if (data.user?.role) {
+            setCurrentRole(data.user.role);
+            setActiveView(getDefaultLandingView(data.user.role));
+          }
         })
         .catch(() => {});
     }
-  }, []); // Run ONCE on mount! Never tears down during active user session!
+  }, []);
 
   // 4. Initial metadata fetch on mount
   useEffect(() => {
     fetchMetadata();
   }, [fetchMetadata]);
 
+  // Fetch pending registration count on role change
+  useEffect(() => {
+    fetchPendingCount();
+  }, [fetchPendingCount]);
+
   // 5. Data fetch effect - strictly triggered by filter/page/role changes
   useEffect(() => {
     fetchAssets();
   }, [fetchAssets, currentRole]);
 
-  // 6. Offline sync listener - registered with stable fetchAssets callback
+  // 6. Offline sync listener
   useEffect(() => {
     const updateOfflineCount = async () => {
       const queued = await getOfflineScans();
@@ -252,6 +295,7 @@ export default function AppShell() {
   const handleRoleChange = (newRole: UserRole) => {
     setCurrentRole(newRole);
     setCurrentPage(1);
+    setActiveView(getDefaultLandingView(newRole));
   };
 
   const handleCompanyChange = (companyId: string) => {
@@ -366,17 +410,24 @@ export default function AppShell() {
     setActiveView("stock_opname");
   };
 
+  // Safe view change handler verifying authorization
+  const handleViewChange = (view: NavView) => {
+    setActiveView(view);
+  };
+
   return (
     <div className="min-h-screen flex bg-slate-50 text-slate-900 font-sans antialiased">
       {/* Desktop Sidebar */}
       <div className="hidden lg:flex shrink-0">
         <Sidebar
+          currentRole={currentRole}
           activeView={activeView}
-          onViewChange={setActiveView}
+          onViewChange={handleViewChange}
           collapsed={sidebarCollapsed}
           onToggleCollapse={() => setSidebarCollapsed(!sidebarCollapsed)}
           attentionCount={stats?.requiringAttention || 0}
           maintenanceCount={stats?.maintenance || 0}
+          pendingApprovalCount={pendingApprovalCount}
         />
       </div>
 
@@ -389,15 +440,17 @@ export default function AppShell() {
           />
           <div className="relative z-10 w-72 bg-slate-900 flex flex-col">
             <Sidebar
+              currentRole={currentRole}
               activeView={activeView}
               onViewChange={(v) => {
-                setActiveView(v);
+                handleViewChange(v);
                 setMobileSidebarOpen(false);
               }}
               collapsed={false}
               onToggleCollapse={() => setMobileSidebarOpen(false)}
               attentionCount={stats?.requiringAttention || 0}
               maintenanceCount={stats?.maintenance || 0}
+              pendingApprovalCount={pendingApprovalCount}
             />
           </div>
         </div>
@@ -441,143 +494,251 @@ export default function AppShell() {
           onToggleMobileSidebar={() => setMobileSidebarOpen(!mobileSidebarOpen)}
           authenticatedUser={authenticatedUser}
           onSignOut={handleSignOut}
+          onNavigateToProfile={() => handleViewChange("profile")}
         />
 
-        {/* Page Content View Router */}
+        {/* Page Content View Router with Strict Authorization Verification */}
         <main className="flex-1 px-4 sm:px-6 lg:px-8 py-6 max-w-7xl w-full mx-auto">
-          {activeView === "management" && (
-            <ManagementOverview
-              stats={stats}
-              loading={loading}
+          {!isViewAllowed(currentRole, activeView) ? (
+            <AccessDeniedView
+              requestedModule={activeView}
               currentRole={currentRole}
-              selectedCompanyName={activeCompanyName}
-              onNavigateToInventory={handleNavigateToInventory}
-              onNavigateToMaintenance={handleNavigateToMaintenance}
+              onReturnToLanding={() => setActiveView(getDefaultLandingView(currentRole))}
             />
-          )}
+          ) : (
+            <>
+              {activeView === "management" && (
+                <ManagementOverview
+                  stats={stats}
+                  loading={loading}
+                  currentRole={currentRole}
+                  selectedCompanyName={activeCompanyName}
+                  onNavigateToInventory={handleNavigateToInventory}
+                  onNavigateToMaintenance={handleNavigateToMaintenance}
+                />
+              )}
 
-          {activeView === "operations" && (
-            <ITOperationsOverview
-              stats={stats}
-              loading={loading}
-              currentRole={currentRole}
-              selectedCompanyName={activeCompanyName}
-              onAddAsset={handleAddAsset}
-              onOpenImport={() => setIsImportModalOpen(true)}
-              onAssignAsset={handleAssignAsset}
-              onNavigateToInventory={handleNavigateToInventory}
-              onNavigateToMaintenance={handleNavigateToMaintenance}
-              onNavigateToStockOpname={handleNavigateToStockOpname}
-              onViewAssetDetails={handleViewAssetById}
-            />
-          )}
+              {activeView === "operations" && (
+                <ITOperationsOverview
+                  stats={stats}
+                  loading={loading}
+                  currentRole={currentRole}
+                  selectedCompanyName={activeCompanyName}
+                  onAddAsset={handleAddAsset}
+                  onOpenImport={() => setIsImportModalOpen(true)}
+                  onAssignAsset={handleAssignAsset}
+                  onNavigateToInventory={handleNavigateToInventory}
+                  onNavigateToMaintenance={handleNavigateToMaintenance}
+                  onNavigateToStockOpname={handleNavigateToStockOpname}
+                  onViewAssetDetails={handleViewAssetById}
+                />
+              )}
 
-          {activeView === "inventory" && (
-            <AssetInventoryView
-              assets={assets}
-              totalAssets={totalAssets}
-              currentPage={currentPage}
-              totalPages={totalPages}
-              onPageChange={setCurrentPage}
-              search={search}
-              onSearchChange={(s) => {
-                setSearch(s);
-                setCurrentPage(1);
-              }}
-              statusFilter={statusFilter}
-              onStatusFilterChange={(st) => {
-                setStatusFilter(st);
-                setCurrentPage(1);
-              }}
-              categoryFilter={categoryFilter}
-              onCategoryFilterChange={(cat) => {
-                setCategoryFilter(cat);
-                setCurrentPage(1);
-              }}
-              duplicateOnly={duplicateOnly}
-              onDuplicateOnlyChange={(dup) => {
-                setDuplicateOnly(dup);
-                setCurrentPage(1);
-              }}
-              currentRole={currentRole}
-              companies={companies}
-              onViewDetails={handleViewDetails}
-              onEditAsset={handleEditAsset}
-              onAssignAsset={handleAssignAsset}
-              onArchiveAsset={handleArchiveAsset}
-              onPrintLabel={handlePrintSingleLabel}
-              onPrintBatchLabels={handlePrintBatchLabels}
-              loading={loading}
-              error={fetchError}
-              onRetry={fetchAssets}
-            />
-          )}
+              {activeView === "financials" && (
+                <FinancialOverview
+                  assets={assets}
+                  stats={stats}
+                  currentRole={currentRole}
+                  companies={companies}
+                  selectedCompanyName={activeCompanyName}
+                  onNavigateToInventory={() => handleNavigateToInventory()}
+                />
+              )}
 
-          {activeView === "employees" && (
-            <EmployeesView
-              employees={employees}
-              assets={assets}
-              companies={companies}
-              currentRole={currentRole}
-              onViewAssetDetails={handleViewDetails}
-              onAssignToEmployee={handleAssignToEmployee}
-              onRefreshMetadata={() => {
-                fetchMetadata();
-                fetchAssets();
-              }}
-            />
-          )}
+              {activeView === "audit" && (
+                <AuditOverview
+                  assets={assets}
+                  stats={stats}
+                  currentRole={currentRole}
+                  companies={companies}
+                  onNavigateToStockOpname={handleNavigateToStockOpname}
+                  onNavigateToAuditHistory={() => setActiveView("audit_history")}
+                />
+              )}
 
-          {activeView === "assignments" && (
-            <AssignmentsView
-              stats={stats}
-              onViewAssetDetails={handleViewAssetById}
-            />
-          )}
+              {activeView === "inventory" && (
+                <AssetInventoryView
+                  assets={assets}
+                  totalAssets={totalAssets}
+                  currentPage={currentPage}
+                  totalPages={totalPages}
+                  onPageChange={setCurrentPage}
+                  search={search}
+                  onSearchChange={(s) => {
+                    setSearch(s);
+                    setCurrentPage(1);
+                  }}
+                  statusFilter={statusFilter}
+                  onStatusFilterChange={(st) => {
+                    setStatusFilter(st);
+                    setCurrentPage(1);
+                  }}
+                  categoryFilter={categoryFilter}
+                  onCategoryFilterChange={(cat) => {
+                    setCategoryFilter(cat);
+                    setCurrentPage(1);
+                  }}
+                  duplicateOnly={duplicateOnly}
+                  onDuplicateOnlyChange={(dup) => {
+                    setDuplicateOnly(dup);
+                    setCurrentPage(1);
+                  }}
+                  currentRole={currentRole}
+                  companies={companies}
+                  onViewDetails={handleViewDetails}
+                  onEditAsset={handleEditAsset}
+                  onAssignAsset={handleAssignAsset}
+                  onArchiveAsset={handleArchiveAsset}
+                  onPrintLabel={handlePrintSingleLabel}
+                  onPrintBatchLabels={handlePrintBatchLabels}
+                  loading={loading}
+                  error={fetchError}
+                  onRetry={fetchAssets}
+                />
+              )}
 
-          {activeView === "maintenance" && (
-            <MaintenanceView
-              assets={assets}
-              currentRole={currentRole}
-              onViewDetails={handleViewDetails}
-              onAssignAsset={handleAssignAsset}
-              onSendToMaintenance={() => handleAssignAsset("REPLACEMENT")}
-              onRefresh={() => {
-                fetchAssets();
-              }}
-            />
-          )}
+              {activeView === "employees" && (
+                <EmployeesView
+                  employees={employees}
+                  assets={assets}
+                  companies={companies}
+                  currentRole={currentRole}
+                  onViewAssetDetails={handleViewDetails}
+                  onAssignToEmployee={handleAssignToEmployee}
+                  onRefreshMetadata={() => {
+                    fetchMetadata();
+                    fetchAssets();
+                  }}
+                />
+              )}
 
-          {activeView === "stock_opname" && (
-            <StockOpnameView
-              assets={assets}
-              companies={companies}
-              currentRole={currentRole}
-              currentUserName={authenticatedUser?.name || currentRole.replace("_", " ")}
-              onViewDetails={handleViewDetails}
-              onOpenLabelModal={handlePrintBatchLabels}
-            />
-          )}
+              {activeView === "assignments" && (
+                <AssignmentsView
+                  stats={stats}
+                  onViewAssetDetails={handleViewAssetById}
+                />
+              )}
 
-          {activeView === "reports" && (
-            <ReportsView
-              stats={stats}
-              assets={assets}
-              currentRole={currentRole}
-              companies={companies}
-              selectedCompanyName={activeCompanyName}
-            />
-          )}
+              {activeView === "maintenance" && (
+                <MaintenanceView
+                  assets={assets}
+                  currentRole={currentRole}
+                  onViewDetails={handleViewDetails}
+                  onAssignAsset={handleAssignAsset}
+                  onSendToMaintenance={() => handleAssignAsset("REPLACEMENT")}
+                  onRefresh={() => {
+                    fetchAssets();
+                  }}
+                />
+              )}
 
-          {activeView === "settings" && (
-            <SettingsView
-              currentRole={currentRole}
-              onRoleChange={handleRoleChange}
-              companies={companies}
-              onRefreshCompanies={fetchMetadata}
-              employees={employees}
-              currentUser={authenticatedUser}
-            />
+              {activeView === "stock_opname" && (
+                <StockOpnameView
+                  assets={assets}
+                  companies={companies}
+                  currentRole={currentRole}
+                  currentUserName={authenticatedUser?.name || currentRole.replace("_", " ")}
+                  onViewDetails={handleViewDetails}
+                  onOpenLabelModal={handlePrintBatchLabels}
+                />
+              )}
+
+              {activeView === "reports" && (
+                <ReportsView
+                  stats={stats}
+                  assets={assets}
+                  currentRole={currentRole}
+                  companies={companies}
+                  selectedCompanyName={activeCompanyName}
+                />
+              )}
+
+              {activeView === "audit_history" && (
+                <AuditHistoryView
+                  currentRole={currentRole}
+                  companies={companies}
+                />
+              )}
+
+              {activeView === "companies" && (
+                <CompanyManagementView
+                  currentRole={currentRole}
+                  onRefreshMetadata={fetchMetadata}
+                />
+              )}
+
+              {activeView === "users" && (
+                <UserManagement
+                  companies={companies}
+                  employees={employees}
+                  currentUser={authenticatedUser}
+                  initialTab="ALL"
+                  onRefreshMetadata={fetchPendingCount}
+                  onReturnToLanding={() => setActiveView(getDefaultLandingView(currentRole))}
+                />
+              )}
+
+              {activeView === "approvals" && (
+                <UserManagement
+                  companies={companies}
+                  employees={employees}
+                  currentUser={authenticatedUser}
+                  initialTab="PENDING"
+                  onRefreshMetadata={fetchPendingCount}
+                  onReturnToLanding={() => setActiveView(getDefaultLandingView(currentRole))}
+                />
+              )}
+
+              {activeView === "settings" && (
+                <SettingsView
+                  currentRole={currentRole}
+                  onRoleChange={handleRoleChange}
+                  companies={companies}
+                  onRefreshCompanies={fetchMetadata}
+                  employees={employees}
+                  currentUser={authenticatedUser}
+                />
+              )}
+
+              {activeView === "my_dashboard" && (
+                <EmployeeDashboardView
+                  subView="dashboard"
+                  currentUser={authenticatedUser}
+                  assets={assets}
+                  onViewAssetDetails={handleViewDetails}
+                  onNavigateToTab={setActiveView}
+                />
+              )}
+
+              {activeView === "my_assets" && (
+                <EmployeeDashboardView
+                  subView="assets"
+                  currentUser={authenticatedUser}
+                  assets={assets}
+                  onViewAssetDetails={handleViewDetails}
+                  onNavigateToTab={setActiveView}
+                />
+              )}
+
+              {activeView === "my_asset_history" && (
+                <EmployeeDashboardView
+                  subView="history"
+                  currentUser={authenticatedUser}
+                  assets={assets}
+                  onViewAssetDetails={handleViewDetails}
+                  onNavigateToTab={setActiveView}
+                />
+              )}
+
+              {activeView === "profile" && (
+                <ProfileView
+                  currentUser={authenticatedUser}
+                  companies={companies}
+                  employees={employees}
+                  onSignOut={handleSignOut}
+                />
+              )}
+            </>
           )}
         </main>
       </div>
@@ -589,8 +750,10 @@ export default function AppShell() {
           setAuthenticatedUser(user);
           setCurrentRole(user.role);
           setIsAuthModalOpen(false);
+          setActiveView(getDefaultLandingView(user.role));
           fetchMetadata();
           fetchAssets();
+          fetchPendingCount();
         }}
       />
 
