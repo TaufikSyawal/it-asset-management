@@ -43,9 +43,52 @@ export default function QRCameraScanner({
   const animationFrameId = useRef<number | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const lastScanTimestamp = useRef<number>(0);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const hidBufferRef = useRef<string>("");
+  const lastKeyTimeRef = useRef<number>(0);
 
   // Storage key for conflict-safe offline queue
   const queueStorageKey = activeSessionId ? `opname_offline_queue_${activeSessionId}` : "opname_offline_queue_global";
+
+  // Auto-focus input on mount & listen for hardware HID barcode scanner input
+  useEffect(() => {
+    inputRef.current?.focus();
+
+    const handleGlobalKeyDown = (e: KeyboardEvent) => {
+      const activeEl = document.activeElement;
+      const isOtherInput = activeEl instanceof HTMLInputElement || activeEl instanceof HTMLTextAreaElement;
+      if (isOtherInput && activeEl !== inputRef.current) return;
+
+      const now = Date.now();
+      const interval = now - lastKeyTimeRef.current;
+      lastKeyTimeRef.current = now;
+
+      if (e.key === "Enter") {
+        if (hidBufferRef.current.trim().length >= 2 && interval < 120) {
+          e.preventDefault();
+          const code = hidBufferRef.current.trim();
+          hidBufferRef.current = "";
+          handleScannedValue(code);
+        } else {
+          hidBufferRef.current = "";
+        }
+        return;
+      }
+
+      if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (interval > 120 && !activeEl) {
+          hidBufferRef.current = e.key;
+        } else {
+          hidBufferRef.current += e.key;
+        }
+      }
+    };
+
+    window.addEventListener("keydown", handleGlobalKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleGlobalKeyDown);
+    };
+  }, []);
 
   // Load offline queue from localStorage
   useEffect(() => {
@@ -449,6 +492,7 @@ export default function QRCameraScanner({
               <Search className="h-4 w-4 text-slate-400" />
             </div>
             <input
+              ref={inputRef}
               type="text"
               value={manualInput}
               onChange={(e) => setManualInput(e.target.value)}

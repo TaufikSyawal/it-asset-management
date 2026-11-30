@@ -66,7 +66,13 @@ export async function getAssignments(assetId?: string, limit = 50): Promise<Asse
         .select(`
           *,
           employee:employees (id, employee_id, name, department),
-          asset:assets (id, asset_tag, asset_name)
+          asset:assets (
+            id,
+            asset_tag,
+            asset_name,
+            company_id,
+            company:companies (id, code, name)
+          )
         `)
         .order("assigned_at", { ascending: false })
         .limit(limit);
@@ -83,6 +89,15 @@ export async function getAssignments(assetId?: string, limit = 50): Promise<Asse
         assetId: a.asset_id,
         employeeId: a.employee_id,
         employee: a.employee,
+        asset: a.asset
+          ? {
+              id: a.asset.id,
+              assetTag: a.asset.asset_tag,
+              assetName: a.asset.asset_name,
+              companyId: a.asset.company_id,
+              company: a.asset.company,
+            }
+          : undefined,
         actionType: a.action_type,
         conditionAtAction: a.condition_at_action,
         assignedAt: a.assigned_at,

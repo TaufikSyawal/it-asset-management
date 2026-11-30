@@ -30,7 +30,12 @@ interface ITOperationsOverviewProps {
   onAddAsset: () => void;
   onOpenImport: () => void;
   onAssignAsset: (actionType: "ASSIGN" | "TRANSFER" | "RETURN" | "REPLACEMENT", asset?: AssetDTO) => void;
-  onNavigateToInventory: (filter?: { status?: string; duplicateOnly?: boolean }) => void;
+  onNavigateToInventory: (filter?: {
+    status?: string;
+    duplicateOnly?: boolean;
+    needsAttention?: boolean;
+    category?: string;
+  }) => void;
   onNavigateToMaintenance: () => void;
   onNavigateToStockOpname: () => void;
   onViewAssetDetails: (assetId: string) => void;
@@ -233,7 +238,7 @@ export default function ITOperationsOverview({
 
         {/* Missing Serials */}
         <div
-          onClick={() => onNavigateToInventory()}
+          onClick={() => onNavigateToInventory({ needsAttention: true })}
           className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs hover:border-slate-300 transition-all cursor-pointer"
         >
           <div className="flex items-center justify-between text-slate-500">

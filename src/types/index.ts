@@ -135,6 +135,7 @@ export interface AssetAssignmentDTO {
   assetId: string;
   employeeId?: string | null;
   employee?: EmployeeDTO | null;
+  asset?: any;
   actionType: AssignmentAction;
   conditionAtAction: PhysicalCondition;
   assignedAt: string;
@@ -207,6 +208,7 @@ export interface AssetFilters {
   category?: string;
   condition?: string;
   isDuplicateTag?: boolean;
+  needsAttention?: boolean;
   page?: number;
   limit?: number;
 }

@@ -41,6 +41,8 @@ interface AssetTableProps {
   onCategoryFilterChange: (category: string) => void;
   duplicateOnly: boolean;
   onDuplicateOnlyChange: (duplicateOnly: boolean) => void;
+  needsAttention?: boolean;
+  onNeedsAttentionChange?: (needsAttention: boolean) => void;
   currentRole: UserRole;
   companies: CompanyDTO[];
   onViewDetails: (asset: AssetDTO) => void;
@@ -68,6 +70,8 @@ export default function AssetTable({
   onCategoryFilterChange,
   duplicateOnly,
   onDuplicateOnlyChange,
+  needsAttention = false,
+  onNeedsAttentionChange,
   currentRole,
   companies,
   onViewDetails,
@@ -214,6 +218,22 @@ export default function AssetTable({
             <option value="PRINTER">Printers</option>
             <option value="NETWORK_EQUIPMENT">Networking</option>
           </select>
+
+          {/* Needs Attention Quick Filter */}
+          {onNeedsAttentionChange && (
+            <button
+              type="button"
+              onClick={() => onNeedsAttentionChange(!needsAttention)}
+              className={`px-3 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 border transition-all ${
+                needsAttention
+                  ? "bg-amber-100 text-amber-900 border-amber-300 shadow-2xs ring-1 ring-amber-400"
+                  : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50 shadow-2xs"
+              }`}
+            >
+              <AlertCircle className={`w-3.5 h-3.5 ${needsAttention ? "text-amber-700" : "text-slate-400"}`} />
+              <span>Needs Attention</span>
+            </button>
+          )}
 
           {/* Duplicate Tags Quick Filter */}
           <button

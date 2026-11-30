@@ -18,6 +18,8 @@ interface AssetInventoryViewProps {
   onCategoryFilterChange: (category: string) => void;
   duplicateOnly: boolean;
   onDuplicateOnlyChange: (duplicateOnly: boolean) => void;
+  needsAttention?: boolean;
+  onNeedsAttentionChange?: (needsAttention: boolean) => void;
   currentRole: UserRole;
   companies: CompanyDTO[];
   onViewDetails: (asset: AssetDTO) => void;

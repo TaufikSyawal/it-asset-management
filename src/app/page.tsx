@@ -81,6 +81,7 @@ export default function AppShell() {
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [categoryFilter, setCategoryFilter] = useState("ALL");
   const [duplicateOnly, setDuplicateOnly] = useState(false);
+  const [needsAttentionFilter, setNeedsAttentionFilter] = useState(false);
 
   // Debounce search input to prevent rapid request loops
   useEffect(() => {
@@ -93,7 +94,7 @@ export default function AppShell() {
   // Reset page to 1 when filters or debounced search change
   useEffect(() => {
     setCurrentPage(1);
-  }, [debouncedSearch, selectedCompanyId, statusFilter, categoryFilter, duplicateOnly]);
+  }, [debouncedSearch, selectedCompanyId, statusFilter, categoryFilter, duplicateOnly, needsAttentionFilter]);
 
   // Offline Audit Queue
   const [offlineQueueCount, setOfflineQueueCount] = useState(0);
@@ -156,6 +157,7 @@ export default function AppShell() {
         status: statusFilter,
         category: categoryFilter,
         isDuplicateTag: duplicateOnly,
+        needsAttention: needsAttentionFilter,
         page: currentPage,
         limit: 15,
       });
@@ -180,7 +182,7 @@ export default function AppShell() {
         setLoading(false);
       }
     }
-  }, [debouncedSearch, selectedCompanyId, statusFilter, categoryFilter, duplicateOnly, currentPage]);
+  }, [debouncedSearch, selectedCompanyId, statusFilter, categoryFilter, duplicateOnly, needsAttentionFilter, currentPage]);
 
   // 3. SINGLE permanent Auth subscription mounted once on app load
   useEffect(() => {
@@ -386,9 +388,19 @@ export default function AppShell() {
       : companies.find((c) => c.id === selectedCompanyId)?.name || "Selected Entity";
 
   // Navigation shortcuts from Overview pages
-  const handleNavigateToInventory = (filter?: { status?: string; duplicateOnly?: boolean }) => {
-    if (filter?.status) setStatusFilter(filter.status);
-    if (filter?.duplicateOnly !== undefined) setDuplicateOnly(filter.duplicateOnly);
+  const handleNavigateToInventory = (filter?: {
+    status?: string;
+    duplicateOnly?: boolean;
+    needsAttention?: boolean;
+    category?: string;
+  }) => {
+    setStatusFilter(filter?.status || "ALL");
+    setDuplicateOnly(filter?.duplicateOnly ?? false);
+    setNeedsAttentionFilter(filter?.needsAttention ?? false);
+    setCategoryFilter(filter?.category || "ALL");
+    setSearch("");
+    setDebouncedSearch("");
+    setCurrentPage(1);
     setActiveView("inventory");
   };
 
@@ -571,6 +583,7 @@ export default function AppShell() {
                   statusFilter={statusFilter}
                   onStatusFilterChange={(st) => {
                     setStatusFilter(st);
+                    setNeedsAttentionFilter(false);
                     setCurrentPage(1);
                   }}
                   categoryFilter={categoryFilter}
@@ -581,6 +594,12 @@ export default function AppShell() {
                   duplicateOnly={duplicateOnly}
                   onDuplicateOnlyChange={(dup) => {
                     setDuplicateOnly(dup);
+                    setCurrentPage(1);
+                  }}
+                  needsAttention={needsAttentionFilter}
+                  onNeedsAttentionChange={(att) => {
+                    setNeedsAttentionFilter(att);
+                    if (att) setStatusFilter("ALL");
                     setCurrentPage(1);
                   }}
                   currentRole={currentRole}
@@ -615,6 +634,7 @@ export default function AppShell() {
               {activeView === "assignments" && (
                 <AssignmentsView
                   stats={stats}
+                  companies={companies}
                   onViewAssetDetails={handleViewAssetById}
                 />
               )}

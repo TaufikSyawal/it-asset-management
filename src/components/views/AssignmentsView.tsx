@@ -2,13 +2,15 @@
 
 import React, { useState } from "react";
 import { ArrowRightLeft, UserCheck, CornerDownLeft, RefreshCw, FileText, Calendar, Search } from "lucide-react";
+import { CompanyDTO } from "@/types";
 
 interface AssignmentsViewProps {
   stats: any;
+  companies?: CompanyDTO[];
   onViewAssetDetails: (assetId: string) => void;
 }
 
-export default function AssignmentsView({ stats, onViewAssetDetails }: AssignmentsViewProps) {
+export default function AssignmentsView({ stats, companies = [], onViewAssetDetails }: AssignmentsViewProps) {
   const [filterType, setFilterType] = useState<string>("ALL");
   const [search, setSearch] = useState("");
 
@@ -18,11 +20,17 @@ export default function AssignmentsView({ stats, onViewAssetDetails }: Assignmen
     if (filterType !== "ALL" && item.actionType !== filterType) return false;
     if (!search) return true;
     const q = search.toLowerCase();
+    const compCode =
+      item.asset?.company?.code ||
+      (item.asset?.companyId && companies.find((c) => c.id === item.asset?.companyId)?.code) ||
+      "";
+
     return (
       (item.asset?.assetTag && item.asset.assetTag.toLowerCase().includes(q)) ||
       (item.asset?.assetName && item.asset.assetName.toLowerCase().includes(q)) ||
       (item.employee?.name && item.employee.name.toLowerCase().includes(q)) ||
-      (item.handoverDocRef && item.handoverDocRef.toLowerCase().includes(q))
+      (item.handoverDocRef && item.handoverDocRef.toLowerCase().includes(q)) ||
+      compCode.toLowerCase().includes(q)
     );
   });
 
@@ -132,9 +140,29 @@ export default function AssignmentsView({ stats, onViewAssetDetails }: Assignmen
                       </span>
                     </td>
                     <td className="py-3 px-4">
-                      <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-slate-100 text-slate-800 border border-slate-200">
-                        {item.asset?.company?.code || "-"}
-                      </span>
+                      {(() => {
+                        const entityCode =
+                          item.asset?.company?.code ||
+                          (item.asset?.companyId && companies.find((c) => c.id === item.asset?.companyId)?.code) ||
+                          "-";
+                        return (
+                          <span
+                            className={`px-2 py-0.5 rounded text-[11px] font-bold border ${
+                              entityCode === "GMD"
+                                ? "bg-blue-50 text-blue-700 border-blue-200"
+                                : entityCode === "GMC"
+                                ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                : entityCode === "TEL"
+                                ? "bg-amber-50 text-amber-700 border-amber-200"
+                                : entityCode === "RCI"
+                                ? "bg-purple-50 text-purple-700 border-purple-200"
+                                : "bg-slate-100 text-slate-800 border-slate-200"
+                            }`}
+                          >
+                            {entityCode}
+                          </span>
+                        );
+                      })()}
                     </td>
                     <td className="py-3 px-4">
                       {item.employee ? (

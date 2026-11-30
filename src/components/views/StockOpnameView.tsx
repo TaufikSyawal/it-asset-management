@@ -59,9 +59,39 @@ export default function StockOpnameView({
   // Sessions state
   const [sessions, setSessions] = useState<StockOpnameSessionDTO[]>([]);
   const [loadingSessions, setLoadingSessions] = useState(true);
-  const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(() => {
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      const paramId = params.get("auditSession");
+      if (paramId) return paramId;
+      return sessionStorage.getItem("active_stock_opname_id") || null;
+    }
+    return null;
+  });
   const [activeSession, setActiveSession] = useState<StockOpnameSessionDTO | null>(null);
   const [loadingActiveSession, setLoadingActiveSession] = useState(false);
+  const [activeSessionError, setActiveSessionError] = useState<string | null>(null);
+
+  // Synchronize activeSessionId with URL and sessionStorage for persistence across page refresh
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      if (activeSessionId) {
+        sessionStorage.setItem("active_stock_opname_id", activeSessionId);
+        const url = new URL(window.location.href);
+        if (url.searchParams.get("auditSession") !== activeSessionId) {
+          url.searchParams.set("auditSession", activeSessionId);
+          window.history.replaceState({}, "", url.toString());
+        }
+      } else {
+        sessionStorage.removeItem("active_stock_opname_id");
+        const url = new URL(window.location.href);
+        if (url.searchParams.has("auditSession")) {
+          url.searchParams.delete("auditSession");
+          window.history.replaceState({}, "", url.toString());
+        }
+      }
+    }
+  }, [activeSessionId]);
 
   // Modals state
   const [isNewModalOpen, setIsNewModalOpen] = useState(false);
@@ -89,6 +119,7 @@ export default function StockOpnameView({
   // Fetch single active session detail
   const fetchActiveSession = useCallback(async (id: string) => {
     setLoadingActiveSession(true);
+    setActiveSessionError(null);
     try {
       const session = await getStockOpnameSessionDetails(id);
       if (session) {
@@ -96,9 +127,14 @@ export default function StockOpnameView({
         if (session.locationScope && session.locationScope !== "ALL") {
           setCurrentScanLocation((prev) => prev || session.locationScope || "");
         }
+      } else {
+        setActiveSession(null);
+        setActiveSessionError("Could not retrieve audit session details. The session may have been removed or access restricted.");
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error("Error loading active session details:", err);
+      setActiveSession(null);
+      setActiveSessionError(err?.message || "Failed to load audit session details.");
     } finally {
       setLoadingActiveSession(false);
     }
@@ -186,6 +222,44 @@ export default function StockOpnameView({
   // -------------------------------------------------------------
   // VIEW: ACTIVE SESSION DETAIL
   // -------------------------------------------------------------
+  if (activeSessionId && loadingActiveSession && !activeSession) {
+    return (
+      <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center shadow-xs space-y-3">
+        <RefreshCw className="w-8 h-8 text-brand-600 animate-spin mx-auto" />
+        <h3 className="text-sm font-bold text-slate-800">Opening Audit Session...</h3>
+        <p className="text-xs text-slate-500">Retrieving physical audit scope, snapshot items, and scan logs from database</p>
+      </div>
+    );
+  }
+
+  if (activeSessionId && !activeSession && !loadingActiveSession) {
+    return (
+      <div className="bg-white rounded-2xl border border-rose-200 p-8 text-center shadow-xs space-y-4">
+        <AlertCircle className="w-8 h-8 text-rose-500 mx-auto" />
+        <h3 className="text-sm font-bold text-slate-900">Unable to Open Audit Session</h3>
+        <p className="text-xs text-slate-600 max-w-md mx-auto">
+          {activeSessionError || "The requested audit session could not be loaded or may belong to another entity."}
+        </p>
+        <div className="flex items-center justify-center gap-2 pt-2">
+          <button
+            type="button"
+            onClick={() => setActiveSessionId(null)}
+            className="px-4 py-2 bg-slate-900 text-white rounded-xl text-xs font-semibold hover:bg-slate-800 transition-colors shadow-2xs"
+          >
+            Back to Audit Sessions
+          </button>
+          <button
+            type="button"
+            onClick={() => fetchActiveSession(activeSessionId)}
+            className="px-4 py-2 bg-slate-100 text-slate-700 rounded-xl text-xs font-semibold hover:bg-slate-200 transition-colors border border-slate-200"
+          >
+            Retry Loading
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   if (activeSessionId && activeSession) {
     const stats = activeSession.stats || {
       totalExpected: 0,
@@ -355,14 +429,22 @@ export default function StockOpnameView({
             <span className="text-[10px] text-amber-600/80">Custodian diff</span>
           </div>
 
-          <div className="bg-white p-3 rounded-xl border border-rose-200 bg-rose-50/20 shadow-2xs">
-            <span className="text-[10px] font-semibold text-rose-700 uppercase tracking-tight block">
-              Missing
+          <div className={`p-3 rounded-xl border shadow-2xs ${
+            isCompleted ? "bg-white border-rose-200 bg-rose-50/20" : "bg-white border-slate-200"
+          }`}>
+            <span className={`text-[10px] font-semibold uppercase tracking-tight block ${
+              isCompleted ? "text-rose-700" : "text-slate-500"
+            }`}>
+              {isCompleted ? "Missing" : "Pending"}
             </span>
-            <div className="text-lg font-bold font-mono text-rose-600 mt-1">
+            <div className={`text-lg font-bold font-mono mt-1 ${
+              isCompleted ? "text-rose-600" : "text-slate-800"
+            }`}>
               {stats.totalExpected - stats.scannedCount}
             </div>
-            <span className="text-[10px] text-rose-600/80">Unscanned</span>
+            <span className="text-[10px] text-slate-400">
+              {isCompleted ? "Reconciled missing" : "Not yet scanned"}
+            </span>
           </div>
 
           <div className="bg-white p-3 rounded-xl border border-indigo-200 bg-indigo-50/20 shadow-2xs">
@@ -478,11 +560,11 @@ export default function StockOpnameView({
                 onClick={() => setItemTab("MISSING")}
                 className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
                   itemTab === "MISSING"
-                    ? "bg-rose-600 text-white"
+                    ? isCompleted ? "bg-rose-600 text-white" : "bg-slate-700 text-white"
                     : "text-slate-600 hover:bg-slate-100"
                 }`}
               >
-                Missing ({stats.totalExpected - stats.scannedCount})
+                {isCompleted ? "Missing" : "Pending"} ({stats.totalExpected - stats.scannedCount})
               </button>
               <button
                 type="button"
@@ -899,9 +981,15 @@ export default function StockOpnameView({
                             </span>
                           )}
                           {stats.totalExpected - stats.scannedCount > 0 && (
-                            <span className="px-1.5 py-0.2 rounded bg-rose-50 text-rose-700 font-bold border border-rose-200">
-                              {stats.totalExpected - stats.scannedCount} Miss
-                            </span>
+                            isCompleted ? (
+                              <span className="px-1.5 py-0.2 rounded bg-rose-50 text-rose-700 font-bold border border-rose-200">
+                                {stats.totalExpected - stats.scannedCount} Miss
+                              </span>
+                            ) : (
+                              <span className="px-1.5 py-0.2 rounded bg-slate-100 text-slate-700 font-semibold border border-slate-200">
+                                {stats.totalExpected - stats.scannedCount} Pending
+                              </span>
+                            )
                           )}
                           {stats.locationMismatchCount === 0 &&
                             stats.userMismatchCount === 0 &&

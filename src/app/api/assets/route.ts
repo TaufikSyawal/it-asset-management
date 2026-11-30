@@ -19,6 +19,7 @@ export async function GET(request: Request) {
     const category = searchParams.get("category");
     const condition = searchParams.get("condition");
     const duplicateOnly = searchParams.get("isDuplicateTag") === "true";
+    const needsAttention = searchParams.get("needsAttention") === "true";
     const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10));
     const limit = Math.max(1, Math.min(100, parseInt(searchParams.get("limit") || "15", 10)));
     const skip = (page - 1) * limit;
@@ -61,6 +62,16 @@ export async function GET(request: Request) {
 
     if (duplicateOnly) {
       where.isDuplicateTag = true;
+    }
+
+    if (needsAttention) {
+      where.OR = [
+        { isDuplicateTag: true },
+        { status: { in: ["MAINTENANCE", "MISSING"] } },
+        { physicalCondition: { in: ["POOR", "DAMAGED"] } },
+        { serialNumber: null },
+        { serialNumber: "" },
+      ];
     }
 
     if (search) {

@@ -216,6 +216,9 @@ export async function getAssets(filters: AssetFilters): Promise<AssetsQueryResul
       if (filters.isDuplicateTag) {
         query = query.eq("is_duplicate_tag", true);
       }
+      if (filters.needsAttention) {
+        query = query.or("is_duplicate_tag.eq.true,status.eq.MAINTENANCE,status.eq.MISSING,physical_condition.eq.POOR,physical_condition.eq.DAMAGED,serial_number.is.null,serial_number.eq.''");
+      }
       if (filters.search && filters.search.trim()) {
         const s = `%${filters.search.trim()}%`;
         query = query.or(`asset_name.ilike.${s},asset_tag.ilike.${s},model.ilike.${s},serial_number.ilike.${s}`);
@@ -244,6 +247,9 @@ export async function getAssets(filters: AssetFilters): Promise<AssetsQueryResul
         }
         if (filters.isDuplicateTag) {
           fallbackQuery = fallbackQuery.eq("is_duplicate_tag", true);
+        }
+        if (filters.needsAttention) {
+          fallbackQuery = fallbackQuery.or("is_duplicate_tag.eq.true,status.eq.MAINTENANCE,status.eq.MISSING,physical_condition.eq.POOR,physical_condition.eq.DAMAGED,serial_number.is.null,serial_number.eq.''");
         }
         if (filters.search && filters.search.trim()) {
           const s = `%${filters.search.trim()}%`;
@@ -579,11 +585,18 @@ export async function computeStats(companyId?: string): Promise<DashboardStats> 
           notes,
           handover_doc_ref,
           performed_by,
-          asset:assets (id, asset_tag, asset_name, category, company_id),
-          employee:employees (id, name, employee_id)
+          asset:assets (
+            id,
+            asset_tag,
+            asset_name,
+            category,
+            company_id,
+            company:companies (id, code, name)
+          ),
+          employee:employees (id, name, employee_id, department)
         `)
         .order("assigned_at", { ascending: false })
-        .limit(10),
+        .limit(100),
     ]);
 
     const rows = assetsRes.data || [];
@@ -685,27 +698,44 @@ export async function computeStats(companyId?: string): Promise<DashboardStats> 
       percentage: totalCount > 0 ? Math.round((count / totalCount) * 100) : 0,
     }));
 
-    const recentAssignments: any[] = (asgRes.data || []).map((a: any) => ({
-      id: a.id,
-      actionType: a.action_type,
-      performedAt: a.assigned_at,
-      assignedAt: a.assigned_at,
-      conditionAtAction: a.condition_at_action,
-      notes: a.notes,
-      handoverDocRef: a.handover_doc_ref,
-      performedBy: a.performed_by,
-      asset: a.asset ? {
-        id: a.asset.id,
-        assetTag: a.asset.asset_tag,
-        assetName: a.asset.asset_name,
-        category: a.asset.category,
-      } : undefined,
-      employee: a.employee ? {
-        id: a.employee.id,
-        name: a.employee.name,
-        employeeId: a.employee.employee_id,
-      } : undefined,
-    }));
+    const recentAssignments: any[] = (asgRes.data || []).map((a: any) => {
+      const compId = a.asset?.company_id || a.asset?.company?.id;
+      const compCode = a.asset?.company?.code || (compId ? companyIdToCode.get(compId) : undefined) || "—";
+      const compName = a.asset?.company?.name || compCode;
+
+      return {
+        id: a.id,
+        actionType: a.action_type,
+        performedAt: a.assigned_at,
+        assignedAt: a.assigned_at,
+        conditionAtAction: a.condition_at_action,
+        notes: a.notes,
+        handoverDocRef: a.handover_doc_ref,
+        performedBy: a.performed_by,
+        asset: a.asset
+          ? {
+              id: a.asset.id,
+              assetTag: a.asset.asset_tag,
+              assetName: a.asset.asset_name,
+              category: a.asset.category,
+              companyId: compId,
+              company: {
+                id: compId || "",
+                code: compCode,
+                name: compName,
+              },
+            }
+          : undefined,
+        employee: a.employee
+          ? {
+              id: a.employee.id,
+              name: a.employee.name,
+              employeeId: a.employee.employee_id,
+              department: a.employee.department,
+            }
+          : undefined,
+      };
+    });
 
     const totalAttentionIssues = duplicateTags + maintenance + missing + missingSerials;
     const utilizationRate = totalCount > 0 ? Math.round((inUse / totalCount) * 100) : 0;

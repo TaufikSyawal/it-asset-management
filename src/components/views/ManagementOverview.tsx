@@ -25,7 +25,12 @@ interface ManagementOverviewProps {
   loading?: boolean;
   currentRole: UserRole;
   selectedCompanyName: string;
-  onNavigateToInventory: (filter?: { status?: string; duplicateOnly?: boolean }) => void;
+  onNavigateToInventory: (filter?: {
+    status?: string;
+    duplicateOnly?: boolean;
+    needsAttention?: boolean;
+    category?: string;
+  }) => void;
   onNavigateToMaintenance: () => void;
 }
 
@@ -171,7 +176,7 @@ export default function ManagementOverview({
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4">
         {/* Total Assets */}
         <div
-          onClick={() => onNavigateToInventory()}
+          onClick={() => onNavigateToInventory({ status: "ALL" })}
           className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs hover:border-slate-300 transition-all cursor-pointer group"
         >
           <div className="flex items-center justify-between text-slate-500">
@@ -247,7 +252,7 @@ export default function ManagementOverview({
 
         {/* Assets Requiring Attention */}
         <div
-          onClick={() => onNavigateToInventory({ duplicateOnly: true })}
+          onClick={() => onNavigateToInventory({ needsAttention: true })}
           className={`p-4 rounded-xl border transition-all cursor-pointer group ${
             requiringAttention > 0
               ? "bg-rose-50/70 border-rose-200 hover:border-rose-300"

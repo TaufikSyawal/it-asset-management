@@ -157,15 +157,39 @@ export async function getStockOpnameSessionDetails(sessionId: string): Promise<S
               created_at,
               updated_at,
               company:companies(id, code, name)
-            ),
-            expectedEmployee:employees!expected_employee_id (id, employee_id, name, department),
-            actualEmployee:employees!actual_employee_id (id, employee_id, name, department)
+            )
           )
         `)
         .eq("id", sessionId)
         .single();
 
       if (error || !s) throw error;
+
+      // Resolve employee records for expected_employee_id and actual_employee_id safely
+      const employeeIds = Array.from(
+        new Set(
+          (s.items || [])
+            .flatMap((i: any) => [i.expected_employee_id, i.actual_employee_id])
+            .filter((id: any): id is string => typeof id === "string" && id.trim().length > 0)
+        )
+      );
+
+      const employeeMap: Record<string, { id: string; employee_id: string; name: string; department?: string }> = {};
+      if (employeeIds.length > 0) {
+        try {
+          const { data: empData } = await supabase
+            .from("employees")
+            .select("id, employee_id, name, department")
+            .in("id", employeeIds);
+          if (empData) {
+            for (const emp of empData) {
+              employeeMap[emp.id] = emp;
+            }
+          }
+        } catch (e) {
+          console.warn("Could not batch load employees for opname items:", e);
+        }
+      }
 
       const items: StockOpnameItemDTO[] = (s.items || []).map((i: any) => ({
         id: i.id,
@@ -174,7 +198,7 @@ export async function getStockOpnameSessionDetails(sessionId: string): Promise<S
         asset: mapRowToAssetDTO(i.asset),
         expectedLocation: i.expected_location,
         expectedEmployeeId: i.expected_employee_id,
-        expectedEmployee: i.expectedEmployee,
+        expectedEmployee: i.expected_employee_id ? employeeMap[i.expected_employee_id] || null : null,
         expectedCondition: i.expected_condition,
         scannedAt: i.scanned_at,
         scannedBy: i.scanned_by,
@@ -182,7 +206,7 @@ export async function getStockOpnameSessionDetails(sessionId: string): Promise<S
         actualLocation: i.actual_location,
         actualCondition: i.actual_condition,
         actualEmployeeId: i.actual_employee_id,
-        actualEmployee: i.actualEmployee,
+        actualEmployee: i.actual_employee_id ? employeeMap[i.actual_employee_id] || null : null,
         isUnexpected: !!i.is_unexpected,
         scanCount: i.scan_count || 1,
         discrepancyNotes: i.discrepancy_notes,
