@@ -82,10 +82,10 @@ runTest('1.4 Remote DB read-only verification: stock_opname_sessions OPN-2026-00
 
 runTest('1.5 Remote DB read-only verification: stock_opname_items joins to assets cleanly', () => {
   const output = execSync(
-    `supabase db query "SELECT soi.id, soi.verification_status, a.asset_tag, a.asset_name, c.code as company_code FROM stock_opname_items soi JOIN assets a ON a.id = soi.asset_id LEFT JOIN companies c ON c.id = a.company_id WHERE soi.session_id = '010d2a88-2e81-4cac-aa78-f672b4eb6807';" --remote --read-only`,
+    `supabase db query "SELECT soi.id, soi.asset_id, soi.verification_status, a.asset_tag, a.asset_name, c.code as company_code FROM stock_opname_items soi JOIN assets a ON a.id = soi.asset_id LEFT JOIN companies c ON c.id = a.company_id WHERE soi.session_id = '010d2a88-2e81-4cac-aa78-f672b4eb6807';" --remote --read-only`,
     { encoding: 'utf8' }
   );
-  assert(output.includes('ast_1795192923165_lismk') || output.includes('PENDING'), 'Item must be retrieved with PENDING status');
+  assert(output.includes('ast_1795192923165_lismk') || output.includes('030/LPT/GMD/2025'), 'Item must be joined cleanly to asset');
 });
 
 // -----------------------------------------------------------------------------

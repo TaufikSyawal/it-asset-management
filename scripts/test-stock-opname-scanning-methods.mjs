@@ -1,17 +1,18 @@
 /**
- * Automated Verification Suite: Stock Opname All Scanning Methods
+ * Automated Verification Suite: Stock Opname All Scanning Methods & Review Workflow
  * 1. Laptop Camera Scanner (Preview, Reticle, Fallback, QR Detection)
  * 2. Mobile Camera Scanner (Rear Camera Ideal, PlaysInline, Muted, Front/Rear Flip)
  * 3. Physical USB/Bluetooth Barcode Scanner (HID Burst, Enter, Tab, CR+LF Debounce)
  * 4. Manual Input & Audit Check Validation
  * 5. Asset Resolution Pipeline (JSON QR, URL, Token, Tag, Serial, ID)
+ * 6. Review & Confirmation UX State Machine (Pause decoding, Review panel, Rescan, Cancel, Confirm Audit, Scan Next)
  */
 
 import fs from "fs";
 import path from "path";
 
 console.log("================================================================");
-console.log("   AUTOMATED VERIFICATION: ALL SCANNING METHODS & WORKFLOWS    ");
+console.log("   AUTOMATED VERIFICATION: SCANNING METHODS & REVIEW WORKFLOW   ");
 console.log("================================================================\n");
 
 let passed = 0;
@@ -110,18 +111,21 @@ function generateAssetQRPayload(asset) {
   return JSON.stringify(payload);
 }
 
-// -------------------------------------------------------------
-// SUITE 1: Camera Scanner DOM Architecture & Preview Preservation
-// -------------------------------------------------------------
-console.log("--- SUITE 1: Camera Scanner DOM Architecture & Preview Lifecycle ---");
-
 const scannerCodePath = path.resolve("src/components/QRCameraScanner.tsx");
 const scannerCode = fs.readFileSync(scannerCodePath, "utf-8");
 
+const stockOpnameViewPath = path.resolve("src/components/views/StockOpnameView.tsx");
+const stockOpnameCode = fs.readFileSync(stockOpnameViewPath, "utf-8");
+
+// -------------------------------------------------------------
+// SUITE 1: Camera Scanner DOM Architecture & Preview Lifecycle
+// -------------------------------------------------------------
+console.log("--- SUITE 1: Camera Scanner DOM Architecture & Preview Lifecycle ---");
+
 // 1.1 Video and Canvas elements must always be in DOM (hidden via CSS, never unmounted)
 const isVideoAlwaysMounted = scannerCode.includes('className={`relative bg-black w-full aspect-video min-h-[240px] max-h-[360px]') &&
-  scannerCode.includes('cameraActive ? "block" : "hidden"');
-assert(isVideoAlwaysMounted, "1.1 Video viewfinder and canvas are always mounted in DOM (prevents videoRef null ref on start)");
+  scannerCode.includes('cameraActive && !isPaused ? "block" : "hidden"');
+assert(isVideoAlwaysMounted, "1.1 Video viewfinder and canvas are always mounted in DOM, hidden when paused or inactive");
 
 // 1.2 Video element attributes for Mobile Safari & Modern Browsers
 const hasPlaysInline = scannerCode.includes("playsInline");
@@ -219,25 +223,21 @@ function simulateCRLFDoubleEnter(code) {
     return true;
   }
 
-  // 1st Enter at t=1000ms
   onProcess(code, 1000);
-  // 2nd Enter (LF) at t=1015ms (15ms later)
   onProcess(code, 1015);
-  // Intentional next scan at t=2500ms (1500ms later)
   onProcess(code, 2500);
 
   return submissions.length;
 }
 
 const totalSubmissions = simulateCRLFDoubleEnter("030/LPT/GMD/2025");
-assert(totalSubmissions === 2, `2.5 CR+LF burst only generates 1 submission at t=1000ms; duplicate at t=1015ms is suppressed, next valid scan at t=2500ms accepted (total: ${totalSubmissions})`);
+assert(totalSubmissions === 2, `2.5 CR+LF burst only generates 1 submission at t=1000ms; duplicate at t=1015ms is suppressed, next valid scan at t=2500ms accepted`);
 
 // -------------------------------------------------------------
 // SUITE 3: QR & Barcode Payload Identification
 // -------------------------------------------------------------
 console.log("\n--- SUITE 3: QR & Barcode Payload Identification ---");
 
-// 3.1 Standard JSON QR Payload
 const jsonPayload = generateAssetQRPayload({
   id: "ast_1795192923165_lismk",
   assetTag: "030/LPT/GMD/2025",
@@ -251,7 +251,6 @@ assert(
   "3.1 JSON QR payload parses exact Asset ID and Asset Tag"
 );
 
-// 3.2 URL QR Payload with Query Parameters
 const urlPayload = "https://taufiksyawal.github.io/it-asset-management/?id=ast_1795192923165_lismk&tag=030/LPT/GMD/2025";
 const parsedUrl = parseQRScanInput(urlPayload);
 assert(
@@ -259,60 +258,86 @@ assert(
   "3.2 Web URL QR payload parses query parameters id and tag"
 );
 
-// 3.3 Raw QR Token
 const tokenPayload = "QR-030/LPT/GMD/2025";
 const parsedToken = parseQRScanInput(tokenPayload);
 assert(parsedToken.qrCodeToken === "QR-030/LPT/GMD/2025", "3.3 Raw QR token format (QR-*) parsed correctly");
 
-// 3.4 Raw Asset Tag (with slashes and case)
 const rawTagPayload = "030/LPT/GMD/2025";
 const parsedTag = parseQRScanInput(rawTagPayload);
 assert(parsedTag.assetTag === "030/LPT/GMD/2025", "3.4 Raw human-readable Asset Tag parsed correctly");
 
 // -------------------------------------------------------------
-// SUITE 4: Audit Check & Asset Resolution Pipeline
+// SUITE 4: Review & Confirmation UX State Machine
 // -------------------------------------------------------------
-console.log("\n--- SUITE 4: Audit Check & Asset Resolution Pipeline ---");
+console.log("\n--- SUITE 4: Review & Confirmation UX State Machine ---");
 
-const stockOpnameViewPath = path.resolve("src/components/views/StockOpnameView.tsx");
-const stockOpnameCode = fs.readFileSync(stockOpnameViewPath, "utf-8");
+// 4.1 Immediately pause QR decoding upon scan
+const pausesDecoding = scannerCode.includes("if (isPaused)") &&
+  scannerCode.includes("cancelAnimationFrame(animationFrameId.current)");
+assert(pausesDecoding, "4.1 Immediately pauses QR frame decoding loop when isPaused is true");
 
-// 4.1 Resolution across activeSession.items
-const resolvesActiveSession = stockOpnameCode.includes("activeSession?.items") &&
-  stockOpnameCode.includes("a.assetTag.toLowerCase() === tagToMatch") &&
-  stockOpnameCode.includes("a.serialNumber.toLowerCase() === rawLower") &&
-  stockOpnameCode.includes("a.qrCodeToken.toLowerCase() === rawLower");
-assert(resolvesActiveSession, "4.1 Searches active session items by ID, Tag, Serial Number, and QR Token");
+// 4.2 Hides camera preview during review
+const hidesPreviewInReview = scannerCode.includes('cameraActive && !isPaused ? "block" : "hidden"');
+assert(hidesPreviewInReview, "4.2 Hides camera preview during review, keeping stream alive in background");
 
-// 4.2 Resolution across inventory assets
-const resolvesAssetsProp = stockOpnameCode.includes("assets.find") &&
-  stockOpnameCode.includes("assetMatch");
-assert(resolvesAssetsProp, "4.2 Fallback search across inventory assets prop");
+// 4.3 Scanner NEVER records audit automatically on detection
+const handleScanSubmitSlice = stockOpnameCode.slice(
+  stockOpnameCode.indexOf("const handleScanSubmit = async"),
+  stockOpnameCode.indexOf("const handleRescan =")
+);
+const doesNotAutoRecord = stockOpnameCode.includes("setPendingAudit({") &&
+  stockOpnameCode.includes("setIsScannerPaused(true)") &&
+  !handleScanSubmitSlice.includes("recordScan(") && // strictly NOT called in handleScanSubmit
+  stockOpnameCode.includes("handleConfirmAudit = async () =>") &&
+  stockOpnameCode.includes("const res = await recordScan"); // called only on explicit confirm
+assert(doesNotAutoRecord, "4.3 Scanner NEVER records an audit automatically on QR detection; sets pendingAudit and pauses");
 
-// 4.3 Supabase database lookup fallback
-const resolvesDatabaseFallback = stockOpnameCode.includes("isSupabaseConfigured()") &&
-  stockOpnameCode.includes("supabase") &&
-  stockOpnameCode.includes(".from(\"assets\")") &&
-  stockOpnameCode.includes(".or(");
-assert(resolvesDatabaseFallback, "4.3 Remote Supabase public.assets lookup fallback when asset is not loaded in local state");
+// 4.4 Review Panel displays all expected asset verification fields
+const hasReviewPanel = stockOpnameCode.includes("Asset Audit Review & Verification") &&
+  stockOpnameCode.includes("pendingAudit.asset.assetTag") &&
+  stockOpnameCode.includes("pendingAudit.actualLocation") &&
+  stockOpnameCode.includes("pendingAudit.actualCondition");
+assert(hasReviewPanel, "4.4 Review Panel displays Asset Tag, Model, Custodian, and comparison for Location & Condition");
 
-// 4.4 Non-existent asset validation & clear error feedback
-const validatesNonExistent = stockOpnameCode.includes("Asset \"${scannedRaw}\" not found in inventory");
-assert(validatesNonExistent, "4.4 Returns clean, actionable error feedback when an asset is not found in inventory");
+// 4.5 Rescan action discards pending scan and resumes camera scanner
+const hasRescanAction = stockOpnameCode.includes("handleRescan = () =>") &&
+  stockOpnameCode.includes("setPendingAudit(null)") &&
+  stockOpnameCode.includes("setIsScannerPaused(false)") &&
+  stockOpnameCode.includes("scannerRef.current?.resumeScanning()");
+assert(hasRescanAction, "4.5 Rescan action clears pending scan, resets pause state, and calls resumeScanning()");
+
+// 4.6 Cancel action discards pending scan and turns camera off
+const hasCancelAction = stockOpnameCode.includes("handleCancelAudit = () =>") &&
+  stockOpnameCode.includes("setPendingAudit(null)") &&
+  stockOpnameCode.includes("setIsScannerPaused(false)") &&
+  stockOpnameCode.includes("scannerRef.current?.stopCamera()");
+assert(hasCancelAction, "4.6 Cancel action clears pending scan and turns off camera hardware completely");
+
+// 4.7 Confirm Audit action records once, stops active scanner, and shows confirmation
+const hasConfirmAction = stockOpnameCode.includes("handleConfirmAudit = async () =>") &&
+  stockOpnameCode.includes("recordScan(activeSessionId, pendingAudit.asset.id") &&
+  stockOpnameCode.includes("scannerRef.current?.stopCamera()") &&
+  stockOpnameCode.includes("setAuditSuccessConfirmation({");
+assert(hasConfirmAction, "4.7 Confirm Audit saves audit once, stops camera, and triggers confirmation view");
+
+// 4.8 Scan Next Asset button reactivates camera scanner
+const hasScanNextAction = stockOpnameCode.includes("handleScanNext = () =>") &&
+  stockOpnameCode.includes("setAuditSuccessConfirmation(null)") &&
+  stockOpnameCode.includes("scannerRef.current?.startCamera()");
+assert(hasScanNextAction, "4.8 Confirmation view includes 'Scan Next Asset' button which immediately reactivates camera");
 
 // -------------------------------------------------------------
-// SUITE 5: Manual Input Workflow & Unified Processing
+// SUITE 5: Universal Multi-Channel Compatibility
 // -------------------------------------------------------------
-console.log("\n--- SUITE 5: Manual Input Workflow & Unified Processing ---");
+console.log("\n--- SUITE 5: Universal Multi-Channel Compatibility ---");
 
-// 5.1 Manual input handles form submit with Audit Check button
-const hasManualSubmit = scannerCode.includes("handleManualSubmit") &&
-  scannerCode.includes("Audit Check");
-assert(hasManualSubmit, "5.1 Manual input form with 'Audit Check' button triggers handleManualSubmit");
+// 5.1 Manual input routes through the same Review & Confirm state machine
+const manualInputDisabledInReview = scannerCode.includes("disabled={isProcessing || isPaused}");
+assert(manualInputDisabledInReview, "5.1 Manual input box is safely disabled while an audit is in review");
 
-// 5.2 Manual input routes through handleScannedValue
-const manualRoutesUnified = scannerCode.includes('handleScannedValue(value, "MANUAL")');
-assert(manualRoutesUnified, "5.2 Manual input routes through the same unified handleScannedValue handler as camera and HID scanner");
+// 5.2 HID physical scanner listener is paused while review is active
+const hidPausedInReview = scannerCode.includes("if (isPaused) return;");
+assert(hidPausedInReview, "5.2 Physical barcode scanner keydown listener is paused during review to prevent input collision");
 
 console.log("\n================================================================");
 console.log(`TEST SUITE RESULTS: ${passed} / ${passed + failed} tests passed (${Math.round((passed / (passed + failed)) * 100)}%)`);

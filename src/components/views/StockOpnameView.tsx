@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import { AssetDTO, CompanyDTO, UserRole, StockOpnameSessionDTO, StockOpnameItemDTO, PhysicalCondition } from "@/types";
 import { ROLE_PERMISSIONS } from "@/lib/permissions";
 import {
@@ -10,9 +10,10 @@ import {
   deleteStockOpnameSession,
   exportStockOpnameToExcel,
 } from "@/services/stockOpnameService";
+import { mapRowToAssetDTO } from "@/services/assetService";
 import { parseQRScanInput } from "@/lib/qrcode";
 import { supabase, isSupabaseConfigured } from "@/lib/supabase";
-import QRCameraScanner from "@/components/QRCameraScanner";
+import QRCameraScanner, { QRCameraScannerHandle } from "@/components/QRCameraScanner";
 import NewStockOpnameModal from "@/components/NewStockOpnameModal";
 import ReconcileModal from "@/components/ReconcileModal";
 import {
@@ -36,7 +37,38 @@ import {
   Check,
   AlertCircle,
   HelpCircle,
+  ClipboardCheck,
+  X,
+  Camera,
+  ShieldAlert,
+  Sparkles,
 } from "lucide-react";
+
+interface PendingAuditState {
+  asset: AssetDTO;
+  sessionItem?: StockOpnameItemDTO | null;
+  isUnexpected: boolean;
+  expectedLocation: string;
+  expectedCondition: PhysicalCondition;
+  expectedEmployeeName: string;
+  actualLocation: string;
+  actualCondition: PhysicalCondition;
+  actualNotes: string;
+  rawScannedText: string;
+  hasLocationMismatch: boolean;
+  hasConditionMismatch: boolean;
+}
+
+interface ConfirmedAuditState {
+  assetTag: string;
+  assetName: string;
+  status: string;
+  location: string;
+  condition: string;
+  isUnexpected: boolean;
+  timestamp: string;
+  message: string;
+}
 
 interface StockOpnameViewProps {
   assets: AssetDTO[];
@@ -104,6 +136,13 @@ export default function StockOpnameView({
   const [currentScanLocation, setCurrentScanLocation] = useState<string>("");
   const [currentScanCondition, setCurrentScanCondition] = useState<PhysicalCondition>("GOOD");
 
+  // Review & Confirmation Workflow State
+  const scannerRef = useRef<QRCameraScannerHandle | null>(null);
+  const [pendingAudit, setPendingAudit] = useState<PendingAuditState | null>(null);
+  const [isScannerPaused, setIsScannerPaused] = useState(false);
+  const [isConfirmingAudit, setIsConfirmingAudit] = useState(false);
+  const [auditSuccessConfirmation, setAuditSuccessConfirmation] = useState<ConfirmedAuditState | null>(null);
+
   // Fetch all sessions
   const fetchSessions = useCallback(async () => {
     setLoadingSessions(true);
@@ -150,10 +189,13 @@ export default function StockOpnameView({
       fetchActiveSession(activeSessionId);
     } else {
       setActiveSession(null);
+      setPendingAudit(null);
+      setIsScannerPaused(false);
+      setAuditSuccessConfirmation(null);
     }
   }, [activeSessionId, fetchActiveSession]);
 
-  // Handle Scan Submission
+  // Handle Scan Detection: Parses QR/Barcode/Tag, pauses decoding, and opens Review Panel (WITHOUT saving)
   const handleScanSubmit = async (scannedRaw: string, isOfflineSync?: boolean) => {
     if (!activeSessionId) return { success: false, message: "No active session selected" };
 
@@ -165,8 +207,8 @@ export default function StockOpnameView({
       const tokenToMatch = parsed.qrCodeToken ? parsed.qrCodeToken.toLowerCase() : "";
 
       let targetAssetId = parsed.assetId;
-      let matchedTag: string = parsed.assetTag || rawTrimmed;
-      let matchedName: string = "";
+      let matchedAsset: AssetDTO | null = null;
+      let existingItem: StockOpnameItemDTO | null = null;
 
       // 1. Search in active session items snapshot
       if (activeSession?.items && activeSession.items.length > 0) {
@@ -186,13 +228,13 @@ export default function StockOpnameView({
 
         if (itemMatch && itemMatch.asset) {
           targetAssetId = itemMatch.asset.id;
-          matchedTag = itemMatch.asset.assetTag;
-          matchedName = itemMatch.asset.assetName;
+          matchedAsset = itemMatch.asset;
+          existingItem = itemMatch;
         }
       }
 
       // 2. Search in loaded inventory assets prop
-      if (!targetAssetId) {
+      if (!matchedAsset) {
         const assetMatch = assets.find(
           (a) =>
             a.id === rawTrimmed ||
@@ -204,25 +246,26 @@ export default function StockOpnameView({
         );
         if (assetMatch) {
           targetAssetId = assetMatch.id;
-          matchedTag = assetMatch.assetTag;
-          matchedName = assetMatch.assetName;
+          matchedAsset = assetMatch;
         }
       }
 
       // 3. Remote fallback lookup in Supabase public.assets if not found locally
-      if (!targetAssetId && isSupabaseConfigured()) {
+      if (!matchedAsset && isSupabaseConfigured()) {
         try {
           const { data: dbAsset } = await supabase
             .from("assets")
-            .select("id, asset_tag, asset_name")
+            .select(`
+              *,
+              company:companies (id, code, name)
+            `)
             .or(`id.eq.${rawTrimmed},asset_tag.ilike.${rawTrimmed},serial_number.ilike.${rawTrimmed},qr_code_token.eq.${rawTrimmed}`)
             .limit(1)
             .maybeSingle();
 
           if (dbAsset) {
-            targetAssetId = dbAsset.id;
-            matchedTag = dbAsset.asset_tag;
-            matchedName = dbAsset.asset_name;
+            matchedAsset = mapRowToAssetDTO(dbAsset);
+            targetAssetId = matchedAsset.id;
           }
         } catch (dbErr) {
           console.warn("Remote asset lookup fallback failed:", dbErr);
@@ -230,36 +273,113 @@ export default function StockOpnameView({
       }
 
       // 4. Validate that a legitimate asset was identified
-      if (!targetAssetId) {
+      if (!matchedAsset) {
         return {
           success: false,
           message: `Asset "${scannedRaw}" not found in inventory. Please verify tag or serial number.`,
         };
       }
 
-      const res = await recordScan(activeSessionId, targetAssetId, {
-        location: currentScanLocation || "HQ",
-        condition: currentScanCondition,
-        notes: `Scanned by ${currentUserName}`,
+      // MANDATORY UX REQUIREMENT: DO NOT SAVE AUDIT YET!
+      // Immediately pause QR decoding, hide camera preview, and open the Review Panel.
+      const expLocation = existingItem?.expectedLocation || matchedAsset.location || "HQ";
+      const expCondition = (existingItem?.expectedCondition || matchedAsset.physicalCondition || "GOOD") as PhysicalCondition;
+      const expEmpName = existingItem?.expectedEmployee?.name || matchedAsset.assignedEmployee?.name || "Unassigned";
+
+      const initActualLocation = currentScanLocation || expLocation;
+      const initActualCondition = currentScanCondition || expCondition;
+
+      setPendingAudit({
+        asset: matchedAsset,
+        sessionItem: existingItem,
+        isUnexpected: !existingItem,
+        expectedLocation: expLocation,
+        expectedCondition: expCondition,
+        expectedEmployeeName: expEmpName,
+        actualLocation: initActualLocation,
+        actualCondition: initActualCondition,
+        actualNotes: "",
+        rawScannedText: scannedRaw,
+        hasLocationMismatch: initActualLocation.trim().toLowerCase() !== expLocation.trim().toLowerCase(),
+        hasConditionMismatch: initActualCondition !== expCondition,
+      });
+
+      setIsScannerPaused(true);
+      setAuditSuccessConfirmation(null);
+
+      return {
+        success: true,
+        message: `Asset ${matchedAsset.assetTag} detected. Review details and click Confirm Audit.`,
+      };
+    } catch (err: any) {
+      return { success: false, message: err.message || "Failed to process asset scan." };
+    }
+  };
+
+  // Action: Rescan (closes review panel, discards pending scan, resumes camera)
+  const handleRescan = () => {
+    setPendingAudit(null);
+    setIsScannerPaused(false);
+    scannerRef.current?.resumeScanning();
+  };
+
+  // Action: Cancel (discards pending scan, closes review panel, turns camera off)
+  const handleCancelAudit = () => {
+    setPendingAudit(null);
+    setIsScannerPaused(false);
+    scannerRef.current?.stopCamera();
+  };
+
+  // Action: Confirm Audit (records audit ONCE, stops camera, shows confirmation)
+  const handleConfirmAudit = async () => {
+    if (!pendingAudit || !activeSessionId || isConfirmingAudit) return;
+    setIsConfirmingAudit(true);
+
+    try {
+      const res = await recordScan(activeSessionId, pendingAudit.asset.id, {
+        location: pendingAudit.actualLocation || "HQ",
+        condition: pendingAudit.actualCondition,
+        employeeId: pendingAudit.sessionItem?.expectedEmployeeId || pendingAudit.asset.assignedEmployeeId || null,
+        notes: pendingAudit.actualNotes ? `${pendingAudit.actualNotes} (Audited by ${currentUserName})` : `Audited by ${currentUserName}`,
       });
 
       if (res.error) {
-        return {
-          success: false,
-          message: res.error,
-        };
+        alert("Failed to record audit: " + res.error);
+        setIsConfirmingAudit(false);
+        return;
       }
 
+      // Stop camera once confirmed
+      scannerRef.current?.stopCamera();
+      setIsScannerPaused(false);
+
+      // Display Confirmation card with "Scan Next Asset" button
+      setAuditSuccessConfirmation({
+        assetTag: pendingAudit.asset.assetTag,
+        assetName: pendingAudit.asset.assetName,
+        status: res.result?.status || (pendingAudit.hasLocationMismatch ? "MISMATCH_LOCATION" : "VERIFIED"),
+        location: pendingAudit.actualLocation,
+        condition: pendingAudit.actualCondition,
+        isUnexpected: pendingAudit.isUnexpected,
+        timestamp: new Date().toLocaleTimeString(),
+        message: res.isOffline ? "Audit queued in local offline storage" : "Audit verified & saved to PostgreSQL database",
+      });
+
+      setPendingAudit(null);
       fetchActiveSession(activeSessionId);
-      return {
-        success: true,
-        message: res.isOffline
-          ? `Scan queued offline: ${matchedTag}`
-          : `Audited: ${matchedTag}${matchedName ? ` (${matchedName})` : ""}`,
-      };
     } catch (err: any) {
-      return { success: false, message: err.message || "Failed to communicate with audit server" };
+      alert("Network or database error: " + (err.message || "Could not record audit scan"));
+    } finally {
+      setIsConfirmingAudit(false);
     }
+  };
+
+  // Action: Scan Next Asset (resets confirmation and opens camera)
+  const handleScanNext = () => {
+    setAuditSuccessConfirmation(null);
+    setPendingAudit(null);
+    setIsScannerPaused(false);
+    scannerRef.current?.startCamera();
   };
 
   // Delete an in-progress session
@@ -555,9 +675,293 @@ export default function StockOpnameView({
               </div>
             </div>
 
-            {/* Camera & Barcode Scanner Component */}
+            {/* 1. Success Confirmation Banner (With Scan Next Asset Button) */}
+            {auditSuccessConfirmation && (
+              <div className="bg-emerald-50/80 border-2 border-emerald-400 rounded-2xl p-5 space-y-3 animate-in fade-in slide-in-from-top-2 duration-200 shadow-xs">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="flex items-center gap-3.5">
+                    <div className="p-2.5 rounded-xl bg-emerald-100 text-emerald-700 border border-emerald-300">
+                      <CheckCircle2 className="w-6 h-6 text-emerald-600" />
+                    </div>
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <h4 className="text-sm font-bold text-emerald-950">Audit Successfully Confirmed</h4>
+                        <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-emerald-200 text-emerald-900">
+                          {auditSuccessConfirmation.assetTag}
+                        </span>
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 uppercase">
+                          {auditSuccessConfirmation.status}
+                        </span>
+                      </div>
+                      <p className="text-xs text-emerald-800 mt-1">
+                        <strong>{auditSuccessConfirmation.assetName}</strong> • Audited Location:{" "}
+                        <strong>{auditSuccessConfirmation.location}</strong> • Condition:{" "}
+                        <strong>{auditSuccessConfirmation.condition}</strong>
+                      </p>
+                      <p className="text-[11px] text-emerald-700/80 mt-0.5">
+                        {auditSuccessConfirmation.message} at {auditSuccessConfirmation.timestamp}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 self-start sm:self-auto">
+                    <button
+                      type="button"
+                      onClick={handleScanNext}
+                      className="inline-flex items-center gap-2 px-5 py-2.5 bg-emerald-600 text-white text-xs font-bold rounded-xl hover:bg-emerald-700 transition-all shadow-md shadow-emerald-600/30"
+                    >
+                      <Camera className="w-4 h-4" />
+                      Scan Next Asset
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* 2. Asset Audit Review Panel (Pause Viewfinder & Hold for Confirmation) */}
+            {pendingAudit && (
+              <div className="bg-white rounded-2xl border-2 border-brand-500 shadow-md p-5 sm:p-6 space-y-5 animate-in fade-in slide-in-from-top-2 duration-200">
+                {/* Panel Header */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-200">
+                  <div className="flex items-center gap-3">
+                    <div className="p-2.5 rounded-xl bg-brand-50 text-brand-700 border border-brand-200">
+                      <ClipboardCheck className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <h3 className="text-sm font-bold text-slate-900">Asset Audit Review & Verification</h3>
+                        <span
+                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider ${
+                            pendingAudit.isUnexpected
+                              ? "bg-indigo-100 text-indigo-800 border border-indigo-200"
+                              : pendingAudit.hasLocationMismatch
+                              ? "bg-amber-100 text-amber-800 border border-amber-200"
+                              : "bg-emerald-100 text-emerald-800 border border-emerald-200"
+                          }`}
+                        >
+                          {pendingAudit.isUnexpected
+                            ? "Unexpected (Not in scope)"
+                            : pendingAudit.hasLocationMismatch
+                            ? "Location Discrepancy"
+                            : "Expected Asset"}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        Review physical condition and location below. No changes are saved until you click <strong>Confirm Audit</strong>.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 self-end sm:self-auto">
+                    <button
+                      type="button"
+                      onClick={handleRescan}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50 transition-colors shadow-2xs"
+                      title="Discard scan and reactivate camera"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5 text-slate-500" />
+                      Rescan
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleCancelAudit}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-slate-600 text-xs font-semibold hover:bg-slate-100 transition-colors"
+                      title="Cancel audit and turn off camera"
+                    >
+                      <X className="w-3.5 h-3.5 text-slate-400" />
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+
+                {/* Asset Snapshot Card */}
+                <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+                  <div>
+                    <span className="text-[10px] font-semibold text-slate-500 uppercase tracking-tight block">Asset Tag</span>
+                    <div className="font-mono text-sm font-bold text-slate-900 mt-0.5 flex items-center gap-2">
+                      <span>{pendingAudit.asset.assetTag}</span>
+                      {pendingAudit.asset.company && (
+                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-200 text-slate-800">
+                          {pendingAudit.asset.company.code}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-slate-600 font-medium mt-1 truncate">{pendingAudit.asset.assetName}</p>
+                  </div>
+
+                  <div>
+                    <span className="text-[10px] font-semibold text-slate-500 uppercase tracking-tight block">Hardware Model & Serial</span>
+                    <p className="text-slate-800 font-medium mt-0.5 truncate">{pendingAudit.asset.model || "Standard Asset"}</p>
+                    <p className="text-slate-500 font-mono text-[11px] mt-0.5">SN: {pendingAudit.asset.serialNumber || "None"}</p>
+                  </div>
+
+                  <div>
+                    <span className="text-[10px] font-semibold text-slate-500 uppercase tracking-tight block">Registered Custodian</span>
+                    <p className="text-slate-800 font-medium mt-0.5 flex items-center gap-1.5">
+                      <User className="w-3.5 h-3.5 text-slate-400" />
+                      {pendingAudit.expectedEmployeeName || "Unassigned / Pool"}
+                    </p>
+                    <span className="text-slate-400 text-[11px]">Category: {pendingAudit.asset.category}</span>
+                  </div>
+                </div>
+
+                {/* Verification & Inspection Inputs */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {/* Location Input */}
+                  <div className="p-4 bg-white rounded-xl border border-slate-200 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                        <MapPin className="w-3.5 h-3.5 text-slate-500" />
+                        Audit Location
+                      </label>
+                      <span className="text-[10px] text-slate-400">
+                        Expected: <strong>{pendingAudit.expectedLocation}</strong>
+                      </span>
+                    </div>
+                    <input
+                      type="text"
+                      value={pendingAudit.actualLocation}
+                      onChange={(e) => {
+                        const loc = e.target.value;
+                        setPendingAudit((prev) =>
+                          prev
+                            ? {
+                                ...prev,
+                                actualLocation: loc,
+                                hasLocationMismatch: loc.trim().toLowerCase() !== prev.expectedLocation.trim().toLowerCase(),
+                              }
+                            : null
+                        );
+                      }}
+                      placeholder="e.g. Server Room Floor 3"
+                      className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg bg-slate-50 focus:bg-white focus:ring-2 focus:ring-brand-500 transition-all font-medium"
+                    />
+                    {pendingAudit.hasLocationMismatch && (
+                      <p className="text-[11px] text-amber-700 bg-amber-50 px-2.5 py-1 rounded-md flex items-center gap-1">
+                        <AlertTriangle className="w-3 h-3 shrink-0" />
+                        Location differs from snapshot. Will record as location discrepancy.
+                      </p>
+                    )}
+                  </div>
+
+                  {/* Observed Condition */}
+                  <div className="p-4 bg-white rounded-xl border border-slate-200 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                        <ShieldCheck className="w-3.5 h-3.5 text-slate-500" />
+                        Physical Condition
+                      </label>
+                      <span className="text-[10px] text-slate-400">
+                        Expected: <strong>{pendingAudit.expectedCondition}</strong>
+                      </span>
+                    </div>
+                    <select
+                      value={pendingAudit.actualCondition}
+                      onChange={(e) => {
+                        const cond = e.target.value as PhysicalCondition;
+                        setPendingAudit((prev) =>
+                          prev
+                            ? {
+                                ...prev,
+                                actualCondition: cond,
+                                hasConditionMismatch: cond !== prev.expectedCondition,
+                              }
+                            : null
+                        );
+                      }}
+                      className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg bg-slate-50 focus:bg-white focus:ring-2 focus:ring-brand-500 transition-all font-medium"
+                    >
+                      <option value="EXCELLENT">EXCELLENT (Pristine, no defects)</option>
+                      <option value="GOOD">GOOD (Normal wear, fully functional)</option>
+                      <option value="FAIR">FAIR (Noticeable scratches/wear, operable)</option>
+                      <option value="POOR">POOR (Degraded, functional issues)</option>
+                      <option value="DAMAGED">DAMAGED (Hardware broken, repair required)</option>
+                    </select>
+                    {pendingAudit.hasConditionMismatch && (
+                      <p className="text-[11px] text-blue-700 bg-blue-50 px-2.5 py-1 rounded-md flex items-center gap-1">
+                        <Sparkles className="w-3 h-3 shrink-0" />
+                        Condition updated from baseline snapshot.
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                {/* Notes Input */}
+                <div className="space-y-1">
+                  <label className="text-xs font-semibold text-slate-700">Auditor Field Notes (Optional)</label>
+                  <input
+                    type="text"
+                    value={pendingAudit.actualNotes}
+                    onChange={(e) => {
+                      const notes = e.target.value;
+                      setPendingAudit((prev) => (prev ? { ...prev, actualNotes: notes } : null));
+                    }}
+                    placeholder="Add observations, accessory checks, or maintenance notes..."
+                    className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg bg-slate-50 focus:bg-white focus:ring-2 focus:ring-brand-500 transition-all"
+                  />
+                </div>
+
+                {/* Discrepancy Notice Callout */}
+                {pendingAudit.isUnexpected && (
+                  <div className="p-3 bg-indigo-50 border border-indigo-200 rounded-xl text-xs text-indigo-900 flex items-start gap-2.5">
+                    <ShieldAlert className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
+                    <div>
+                      <strong className="block font-semibold">Unexpected Asset Notice</strong>
+                      This asset was not included in the original snapshot for session {activeSession.sessionNumber}. Confirming will register it as an audited extra asset.
+                    </div>
+                  </div>
+                )}
+
+                {/* Confirmation Action Bar */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-slate-200">
+                  <div className="text-[11px] text-slate-500">
+                    Auditing as: <strong className="text-slate-800">{activeSession.conductedBy || currentUserName}</strong>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleCancelAudit}
+                      className="w-full sm:w-auto px-4 py-2 rounded-xl border border-slate-200 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50 transition-colors shadow-2xs"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleRescan}
+                      className="w-full sm:w-auto px-4 py-2 rounded-xl border border-slate-300 bg-slate-100 text-slate-800 text-xs font-semibold hover:bg-slate-200 transition-colors shadow-2xs flex items-center justify-center gap-1.5"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      Rescan
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleConfirmAudit}
+                      disabled={isConfirmingAudit}
+                      className="w-full sm:w-auto px-6 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 disabled:opacity-50 transition-all shadow-md flex items-center justify-center gap-2"
+                    >
+                      {isConfirmingAudit ? (
+                        <>
+                          <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                          Recording Audit...
+                        </>
+                      ) : (
+                        <>
+                          <CheckCircle2 className="w-4 h-4" />
+                          Confirm Audit
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* 3. Camera & Barcode Scanner Component */}
             <QRCameraScanner
+              ref={scannerRef}
               onScan={handleScanSubmit}
+              isPaused={isScannerPaused}
               activeSessionId={activeSession.id}
               defaultLocation={currentScanLocation}
               placeholder="Scan QR or enter Asset Tag (e.g. GMD-NB-001) / Serial / Asset ID..."
