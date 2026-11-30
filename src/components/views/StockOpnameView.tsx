@@ -11,6 +11,7 @@ import {
   exportStockOpnameToExcel,
 } from "@/services/stockOpnameService";
 import { parseQRScanInput } from "@/lib/qrcode";
+import { supabase, isSupabaseConfigured } from "@/lib/supabase";
 import QRCameraScanner from "@/components/QRCameraScanner";
 import NewStockOpnameModal from "@/components/NewStockOpnameModal";
 import ReconcileModal from "@/components/ReconcileModal";
@@ -158,23 +159,82 @@ export default function StockOpnameView({
 
     try {
       const parsed = parseQRScanInput(scannedRaw);
-      let targetAssetId = parsed.assetId;
+      const rawTrimmed = scannedRaw.trim();
+      const rawLower = rawTrimmed.toLowerCase();
+      const tagToMatch = (parsed.assetTag || rawTrimmed).toLowerCase();
+      const tokenToMatch = parsed.qrCodeToken ? parsed.qrCodeToken.toLowerCase() : "";
 
-      if (!targetAssetId) {
-        const tagToMatch = (parsed.assetTag || scannedRaw).trim().toLowerCase();
-        const matched = assets.find(
-          (a) =>
-            a.id === scannedRaw.trim() ||
+      let targetAssetId = parsed.assetId;
+      let matchedTag: string = parsed.assetTag || rawTrimmed;
+      let matchedName: string = "";
+
+      // 1. Search in active session items snapshot
+      if (activeSession?.items && activeSession.items.length > 0) {
+        const itemMatch = activeSession.items.find((i) => {
+          const a = i.asset;
+          if (!a) return false;
+          return (
+            (targetAssetId && a.id === targetAssetId) ||
+            a.id === rawTrimmed ||
             a.assetTag.toLowerCase() === tagToMatch ||
-            (a.serialNumber && a.serialNumber.toLowerCase() === scannedRaw.trim().toLowerCase())
-        );
-        if (matched) {
-          targetAssetId = matched.id;
+            a.assetTag.toLowerCase() === rawLower ||
+            (a.serialNumber && a.serialNumber.toLowerCase() === rawLower) ||
+            (a.qrCodeToken && a.qrCodeToken.toLowerCase() === rawLower) ||
+            (tokenToMatch && a.qrCodeToken && a.qrCodeToken.toLowerCase() === tokenToMatch)
+          );
+        });
+
+        if (itemMatch && itemMatch.asset) {
+          targetAssetId = itemMatch.asset.id;
+          matchedTag = itemMatch.asset.assetTag;
+          matchedName = itemMatch.asset.assetName;
         }
       }
 
+      // 2. Search in loaded inventory assets prop
       if (!targetAssetId) {
-        targetAssetId = scannedRaw.trim();
+        const assetMatch = assets.find(
+          (a) =>
+            a.id === rawTrimmed ||
+            a.assetTag.toLowerCase() === tagToMatch ||
+            a.assetTag.toLowerCase() === rawLower ||
+            (a.serialNumber && a.serialNumber.toLowerCase() === rawLower) ||
+            (a.qrCodeToken && a.qrCodeToken.toLowerCase() === rawLower) ||
+            (tokenToMatch && a.qrCodeToken && a.qrCodeToken.toLowerCase() === tokenToMatch)
+        );
+        if (assetMatch) {
+          targetAssetId = assetMatch.id;
+          matchedTag = assetMatch.assetTag;
+          matchedName = assetMatch.assetName;
+        }
+      }
+
+      // 3. Remote fallback lookup in Supabase public.assets if not found locally
+      if (!targetAssetId && isSupabaseConfigured()) {
+        try {
+          const { data: dbAsset } = await supabase
+            .from("assets")
+            .select("id, asset_tag, asset_name")
+            .or(`id.eq.${rawTrimmed},asset_tag.ilike.${rawTrimmed},serial_number.ilike.${rawTrimmed},qr_code_token.eq.${rawTrimmed}`)
+            .limit(1)
+            .maybeSingle();
+
+          if (dbAsset) {
+            targetAssetId = dbAsset.id;
+            matchedTag = dbAsset.asset_tag;
+            matchedName = dbAsset.asset_name;
+          }
+        } catch (dbErr) {
+          console.warn("Remote asset lookup fallback failed:", dbErr);
+        }
+      }
+
+      // 4. Validate that a legitimate asset was identified
+      if (!targetAssetId) {
+        return {
+          success: false,
+          message: `Asset "${scannedRaw}" not found in inventory. Please verify tag or serial number.`,
+        };
       }
 
       const res = await recordScan(activeSessionId, targetAssetId, {
@@ -194,8 +254,8 @@ export default function StockOpnameView({
       return {
         success: true,
         message: res.isOffline
-          ? "Scan queued in offline storage."
-          : `Scanned: ${targetAssetId}`,
+          ? `Scan queued offline: ${matchedTag}`
+          : `Audited: ${matchedTag}${matchedName ? ` (${matchedName})` : ""}`,
       };
     } catch (err: any) {
       return { success: false, message: err.message || "Failed to communicate with audit server" };
