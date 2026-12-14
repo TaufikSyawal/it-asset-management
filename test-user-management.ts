@@ -24,7 +24,7 @@ function test(name: string, fn: () => void) {
 }
 
 const migrationSql = fs.readFileSync(
-  path.resolve("supabase/migrations/20261119_user_management_hardening_v2.sql"),
+  path.resolve("supabase/archive/20261119_user_management_hardening_v2.sql"),
   "utf-8"
 );
 const rollbackSql = fs.readFileSync(

@@ -27,7 +27,7 @@ function test(name: string, fn: () => void) {
 // 1. SUPABASE DDL & SCHEMA SECURITY VALIDATIONS
 // -------------------------------------------------------------
 console.log("--- 1. Supabase PostgreSQL Schema & Security Auditing ---");
-const schemaSql = fs.readFileSync(path.resolve("supabase/schema.sql"), "utf-8");
+const schemaSql = fs.readFileSync(path.resolve("supabase/migrations/20261117_base_schema.sql"), "utf-8");
 
 test("Schema defines all 6 enterprise user roles including MANAGEMENT", () => {
   const roles = ["SUPER_ADMIN", "MANAGEMENT", "IT_ADMIN", "FINANCE", "AUDITOR", "EMPLOYEE"];

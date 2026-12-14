@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import readline from 'readline';
-import { execSync } from 'child_process';
+import { execFileSync } from 'child_process';
 
 function askHidden(query) {
   return new Promise((resolve) => {
@@ -48,54 +48,75 @@ function ask(query) {
   });
 }
 
+// Usage:
+//   node scripts/create-super-admin.mjs [--local | --remote] [--email <email>] [--name <name>]
+// --local (default) targets the local Supabase stack; --remote targets the linked project
+// and asks for confirmation. Missing --email / --name are asked interactively.
+function argValue(name) {
+  const i = process.argv.indexOf(name);
+  return i > -1 && process.argv[i + 1] && !process.argv[i + 1].startsWith('--') ? process.argv[i + 1] : '';
+}
+
+const sqlText = (v) => "'" + String(v).replace(/'/g, "''") + "'";
+
+function runQuery(sql, remote) {
+  // execFileSync: no shell, so "$" and quotes in the SQL reach the CLI unchanged
+  const args = ['supabase', 'db', 'query', ...(remote ? ['--remote', '--yes'] : []), sql];
+  return execFileSync('npx', args, { encoding: 'utf-8', stdio: ['ignore', 'pipe', 'pipe'] });
+}
+
 async function main() {
+  const remote = process.argv.includes('--remote');
+
   console.log('================================================================');
   console.log('  IT Asset Management System - Secure Super Admin Provisioning   ');
   console.log('================================================================');
-  console.log('Note: This command runs locally on your machine and communicates');
-  console.log('directly with your Supabase project. Zero credentials are logged.\n');
+  console.log(`Target: ${remote ? 'REMOTE (linked Supabase project)' : 'LOCAL Supabase stack'}\n`);
 
-  const email = await ask('Enter Super Admin Email: ');
+  const email = (argValue('--email') || (await ask('Enter Super Admin Email: '))).trim().toLowerCase();
   if (!email || !email.includes('@')) {
     console.error('Invalid email address.');
     process.exit(1);
   }
+  const name = (argValue('--name') || (await ask('Enter Admin Full Name (e.g. IT Administrator): '))).trim() || 'Super Admin';
 
-  const name = await ask('Enter Admin Full Name (e.g. IT Administrator): ');
+  if (remote) {
+    const confirm = await ask(`Promote ${email} to SUPER_ADMIN on the REMOTE project? Type "yes": `);
+    if (confirm !== 'yes') {
+      console.log('Cancelled.');
+      process.exit(1);
+    }
+  }
 
-  console.log('\nOptions to create/promote user:');
-  console.log('1. If you created the user in Supabase Dashboard (Auth -> Users):');
-  console.log('   We will promote that email to SUPER_ADMIN with full multi-company access.');
-  console.log('2. Auto-provision via SQL trigger:');
-  console.log('   Creating any user in Supabase Dashboard will automatically set role=SUPER_ADMIN');
-  console.log('   if it is the first account in the system.\n');
-
+  // The user must exist in Supabase Auth first (Dashboard -> Authentication -> Users,
+  // or an invite). The profile is created or promoted to an active, APPROVED Super Admin:
+  // sign-in rejects PENDING accounts.
   const sql = `
-    do $$
-    declare
-      v_uid uuid;
-    begin
-      select id into v_uid from auth.users where email = '${email.replace(/'/g, "''")}';
-      if v_uid is null then
-        raise notice 'User % not found in auth.users yet. Please create it under Authentication -> Users in the Supabase Dashboard.', '${email.replace(/'/g, "''")}';
-      else
-        insert into public.user_profiles (id, email, name, role, all_companies, allowed_companies)
-        values (v_uid, '${email.replace(/'/g, "''")}', '${(name || 'Super Admin').replace(/'/g, "''")}', 'SUPER_ADMIN', true, '{}')
-        on conflict (id) do update
-        set
-          role = 'SUPER_ADMIN',
-          all_companies = true,
-          name = excluded.name;
-        raise notice 'Successfully promoted % to SUPER_ADMIN with access across all entities (GMD, GMC, TEL, RCI).', '${email.replace(/'/g, "''")}';
-      end if;
-    end $$;
-  `;
+    with target as (select id from auth.users where lower(email) = ${sqlText(email)})
+    insert into public.user_profiles (id, email, name, role, all_companies, allowed_companies, is_active, approval_status)
+    select id, ${sqlText(email)}, ${sqlText(name)}, 'SUPER_ADMIN', true, '{}', true, 'APPROVED' from target
+    on conflict (id) do update
+    set role = 'SUPER_ADMIN',
+        all_companies = true,
+        is_active = true,
+        approval_status = 'APPROVED',
+        name = excluded.name
+    returning email, role, approval_status, is_active;`;
 
+  let output;
   try {
-    const res = execSync(`supabase db query --remote --yes "${sql.replace(/\n/g, ' ')}"`, { encoding: 'utf-8' });
-    console.log(res);
+    output = runQuery(sql, remote);
   } catch (err) {
-    console.error('Error:', err.message);
+    console.error('Error:', (err.stderr || err.message || '').toString().trim());
+    process.exit(1);
+  }
+
+  if (output.includes(email)) {
+    console.log(`Promoted ${email} to SUPER_ADMIN (APPROVED, active, all companies).`);
+    console.log(output.trim());
+  } else {
+    console.error(`User ${email} was not found in auth.users. Create it under Authentication -> Users first.`);
+    process.exit(1);
   }
 }
 

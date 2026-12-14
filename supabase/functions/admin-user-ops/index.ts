@@ -50,7 +50,12 @@ serve(async (req: Request) => {
     }
 
     // 2. Verify Caller Role in user_profiles
-    const adminClient = createClient(supabaseUrl, supabaseServiceKey);
+    // The verified caller id travels as "x-itams-actor-id" on every PostgREST write.
+    // public.audit_actor_id() trusts it only for service_role requests and puts it in
+    // user_role_history.changed_by (auth.uid() is null for service-role writes).
+    const adminClient = createClient(supabaseUrl, supabaseServiceKey, {
+      global: { headers: { "x-itams-actor-id": callerUser.id } },
+    });
     const { data: callerProfile, error: profileError } = await adminClient
       .from("user_profiles")
       .select("id, role, is_active, approval_status, name")
@@ -122,7 +127,9 @@ serve(async (req: Request) => {
           email: cleanEmail,
           password: password,
           email_confirm: true,
-          user_metadata: { name: cleanName },
+          // itams_admin_managed: handle_new_auth_user() skips the profile; it is inserted below
+          // through PostgREST so the CREATE audit row records this Super Admin.
+          user_metadata: { name: cleanName, itams_admin_managed: true },
         });
 
         if (createError || !createData?.user) {
@@ -212,7 +219,7 @@ serve(async (req: Request) => {
         const { data: inviteData, error: inviteError } = await adminClient.auth.admin.inviteUserByEmail(
           cleanEmail,
           {
-            data: { name: cleanName },
+            data: { name: cleanName, itams_admin_managed: true },
           }
         );
 
@@ -277,6 +284,28 @@ serve(async (req: Request) => {
 
         const cleanEmail = email.trim().toLowerCase();
 
+        // Only Super Admins reach this point, so naming a missing account leaks nothing to
+        // outsiders and stops a typo from looking like success.
+        const { data: targetProfile, error: lookupError } = await adminClient
+          .from("user_profiles")
+          .select("id, email")
+          .eq("email", cleanEmail)
+          .maybeSingle();
+
+        if (lookupError) {
+          return new Response(
+            JSON.stringify({ error: "Database error during user lookup: " + lookupError.message }),
+            { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+          );
+        }
+
+        if (!targetProfile) {
+          return new Response(
+            JSON.stringify({ error: `No user account exists with email ${cleanEmail}. No recovery email was sent.` }),
+            { status: 404, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+          );
+        }
+
         // MANDATORY SECURITY RULE: Dispatch recovery email directly to user's registered inbox.
         // Never generate or expose recovery tokens, action links, or credentials in API responses or server logs.
         const { error: resetError } = await adminClient.auth.resetPasswordForEmail(cleanEmail);
@@ -288,10 +317,24 @@ serve(async (req: Request) => {
           );
         }
 
+        // Audit trail: who sent a password reset to whom (no token or link is stored)
+        const { error: auditError } = await adminClient.from("user_role_history").insert({
+          user_id: targetProfile.id,
+          user_email: cleanEmail,
+          action: "PASSWORD_RESET",
+          changed_by: callerUser.id,
+          changed_by_name: callerProfile.name || "Super Admin",
+          notes: "Password recovery email sent by Super Admin",
+        });
+        if (auditError) {
+          console.error("Password reset sent, but the audit row failed:", auditError.message);
+        }
+
         return new Response(
           JSON.stringify({
             success: true,
             message: `A secure password recovery email has been dispatched directly to ${cleanEmail}.`,
+            audit_logged: !auditError,
           }),
           { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
         );
@@ -306,17 +349,42 @@ serve(async (req: Request) => {
           );
         }
 
-        const targetActive = Boolean(isActive);
+        // Accept only a real boolean: Boolean() would turn a missing value into false
+        // (deactivate) and the string "false" into true (activate).
+        if (typeof isActive !== "boolean") {
+          return new Response(
+            JSON.stringify({ error: "isActive must be a boolean (true or false)." }),
+            { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+          );
+        }
+
+        const targetActive = isActive;
+
+        // The target must exist: an unknown id is a 404, not a failed ban (500)
+        const { data: targetProfile, error: targetLookupError } = await adminClient
+          .from("user_profiles")
+          .select("role, is_active")
+          .eq("id", userId)
+          .maybeSingle();
+
+        if (targetLookupError) {
+          console.error("toggle_user_status lookup failed:", targetLookupError.message);
+          return new Response(
+            JSON.stringify({ error: "Could not read the user profile. Try again." }),
+            { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+          );
+        }
+
+        if (!targetProfile) {
+          return new Response(
+            JSON.stringify({ error: "User not found." }),
+            { status: 404, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+          );
+        }
 
         // Safety: Protect last active Super Admin from deactivation
         if (!targetActive) {
-          const { data: targetProfile } = await adminClient
-            .from("user_profiles")
-            .select("role, is_active")
-            .eq("id", userId)
-            .single();
-
-          if (targetProfile?.role === "SUPER_ADMIN" && targetProfile.is_active) {
+          if (targetProfile.role === "SUPER_ADMIN" && targetProfile.is_active) {
             const { count: activeAdminCount } = await adminClient
               .from("user_profiles")
               .select("id", { count: "exact", head: true })
@@ -386,11 +454,21 @@ serve(async (req: Request) => {
           .from("user_profiles")
           .select("id, email, name, role, is_active, approval_status, all_companies, allowed_companies, employee_id")
           .eq("id", userId)
-          .single();
+          .maybeSingle();
 
-        if (targetError || !targetProfile) {
+        // A database error is a 500 with a plain message (details go to the log only);
+        // no row is a 404.
+        if (targetError) {
+          console.error("delete_user lookup failed:", targetError.message);
           return new Response(
-            JSON.stringify({ error: "User profile not found in database: " + (targetError?.message || "User does not exist") }),
+            JSON.stringify({ error: "Could not read the user profile. Try again." }),
+            { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+          );
+        }
+
+        if (!targetProfile) {
+          return new Response(
+            JSON.stringify({ error: "User not found." }),
             { status: 404, headers: { ...corsHeaders, "Content-Type": "application/json" } }
           );
         }
@@ -414,27 +492,21 @@ serve(async (req: Request) => {
           }
         }
 
-        // PHASE 1: PRE-DELETION REVOCATION (Tombstone & Privilege Strip)
-        // Before contacting the external Auth service, immediately deactivate and strip all permissions
-        // from the database profile. If anything fails subsequently, the user account has ZERO permissions.
-        const { error: prepError } = await adminClient
+        // PHASE 1: DELETE THE DATABASE PROFILE FIRST
+        // Without a profile the account has zero access at once. The delete goes through
+        // PostgREST with x-itams-actor-id, so the DELETE audit row records this Super Admin
+        // and the user's real role. (Deleting the auth user first would remove the profile by
+        // ON DELETE CASCADE inside GoTrue's session, where no actor is known.)
+        const { error: profileDeleteError } = await adminClient
           .from("user_profiles")
-          .update({
-            is_active: false,
-            approval_status: "REJECTED",
-            all_companies: false,
-            allowed_companies: [],
-            role: "EMPLOYEE",
-            employee_id: null,
-            updated_at: new Date().toISOString(),
-          })
+          .delete()
           .eq("id", userId);
 
-        if (prepError) {
+        if (profileDeleteError) {
           return new Response(
             JSON.stringify({
-              error: "Failed to initiate safe deletion lock: " + prepError.message,
-              phase: "pre_deletion_lock",
+              error: "Failed to delete user profile: " + profileDeleteError.message,
+              phase: "profile_deletion",
               status: "aborted_cleanly",
             }),
             { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
@@ -443,50 +515,36 @@ serve(async (req: Request) => {
 
         // PHASE 2: AUTH SERVICE DELETION
         const { error: deleteAuthError } = await adminClient.auth.admin.deleteUser(userId);
+        // 404 / user_not_found: the auth user is already gone, so the deletion is complete
+        const authAlreadyGone =
+          deleteAuthError?.status === 404 || (deleteAuthError as any)?.code === "user_not_found";
 
-        // FAILURE SCENARIO 1: Auth Deletion Fails
-        // Recovery / Compensation: Restore the original database profile state so no partial deletion occurs
-        if (deleteAuthError) {
-          console.error("Auth deletion failed; executing compensation to restore profile state:", deleteAuthError.message);
-          const { error: rollbackProfileError } = await adminClient
-            .from("user_profiles")
-            .update({
-              is_active: targetProfile.is_active,
-              approval_status: targetProfile.approval_status,
-              all_companies: targetProfile.all_companies,
-              allowed_companies: targetProfile.allowed_companies,
-              role: targetProfile.role,
-              employee_id: targetProfile.employee_id,
-              updated_at: new Date().toISOString(),
-            })
-            .eq("id", userId);
+        if (deleteAuthError && !authAlreadyGone) {
+          // Compensation: restore the profile as it was (logged as a CREATE by this Super Admin)
+          console.error("Auth deletion failed; restoring profile:", deleteAuthError.message);
+          const { error: restoreError } = await adminClient.from("user_profiles").insert({
+            id: targetProfile.id,
+            email: targetProfile.email,
+            name: targetProfile.name,
+            role: targetProfile.role,
+            is_active: targetProfile.is_active,
+            approval_status: targetProfile.approval_status,
+            all_companies: targetProfile.all_companies,
+            allowed_companies: targetProfile.allowed_companies,
+            employee_id: targetProfile.employee_id,
+          });
 
-          if (rollbackProfileError) {
-            console.error("CRITICAL: Compensation profile restoration failed. User remains safely quarantined in locked state:", rollbackProfileError.message);
-            await adminClient.from("user_role_history").insert({
-              user_id: userId,
-              user_email: targetProfile.email,
-              action: "DELETE_COMPENSATION_FAILED",
-              changed_by: callerUser.id,
-              changed_by_name: callerProfile.name || "Super Admin",
-              old_role: targetProfile.role,
-              new_role: "EMPLOYEE",
-              old_all_companies: targetProfile.all_companies,
-              new_all_companies: false,
-              old_is_active: targetProfile.is_active,
-              new_is_active: false,
-              notes: `Auth deletion failed (${deleteAuthError.message}) AND compensation failed (${rollbackProfileError.message}). Profile remains safely quarantined/locked.`,
-            });
+          if (restoreError) {
+            console.error("CRITICAL: Profile restore failed after Auth deletion failure:", restoreError.message);
             return new Response(
               JSON.stringify({
-                error: "Auth deletion failed, and compensation profile rollback also failed. Account remains securely quarantined with zero privileges.",
+                error:
+                  "Auth deletion failed, and the profile could not be restored. The account has no profile, so it has no access. Delete the user in Supabase Auth to finish.",
                 phase: "auth_deletion_and_compensation",
                 auth_deleted: false,
-                compensation_performed: false,
                 profile_restored: false,
-                quarantined: true,
                 auth_error: deleteAuthError.message,
-                compensation_error: rollbackProfileError.message,
+                compensation_error: restoreError.message,
               }),
               { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
             );
@@ -503,61 +561,6 @@ serve(async (req: Request) => {
           );
         }
 
-        // PHASE 3: DATABASE PROFILE DELETION (with Retries and Reconciliation Tombstone)
-        // Auth deletion succeeded; now permanently delete the database profile
-        let dbDeleted = false;
-        let lastDbError: any = null;
-
-        for (let attempt = 1; attempt <= 3; attempt++) {
-          const { error: delError } = await adminClient
-            .from("user_profiles")
-            .delete()
-            .eq("id", userId);
-
-          if (!delError) {
-            dbDeleted = true;
-            break;
-          }
-          lastDbError = delError;
-          await new Promise((r) => setTimeout(r, 100 * attempt));
-        }
-
-        // FAILURE SCENARIO 2: Database Profile Deletion Fails after Auth Deletion Succeeded
-        // Note: Auth credentials are permanently gone, so the user CANNOT log in.
-        // Recovery: The profile was already stripped of all roles, all companies, and deactivated in Phase 1.
-        // We log a tombstone reconciliation record into audit history.
-        if (!dbDeleted) {
-          console.error("CRITICAL: Database profile deletion failed after Auth credentials deleted. Profile is quarantined/tombstoned:", lastDbError?.message);
-
-          await adminClient.from("user_role_history").insert({
-            user_id: userId,
-            user_email: targetProfile.email,
-            action: "DELETE_PARTIAL_TOMBSTONE",
-            changed_by: callerUser.id,
-            changed_by_name: callerProfile.name || "Super Admin",
-            old_role: targetProfile.role,
-            new_role: "EMPLOYEE",
-            old_all_companies: targetProfile.all_companies,
-            new_all_companies: false,
-            old_is_active: targetProfile.is_active,
-            new_is_active: false,
-            notes: "Partial failure: Auth deleted, profile tombstoned. Error: " + (lastDbError?.message || "Unknown db error"),
-          });
-
-          return new Response(
-            JSON.stringify({
-              error: "Partial failure: Auth credentials were deleted, but database profile deletion failed after 3 retries.",
-              phase: "database_deletion",
-              auth_deleted: true,
-              profile_deleted: false,
-              quarantined: true,
-              reconciliation_action: "Account quarantined with zero permissions. Run reconcile_orphans to purge.",
-              details: lastDbError?.message,
-            }),
-            { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-          );
-        }
-
         return new Response(
           JSON.stringify({
             success: true,
@@ -568,43 +571,9 @@ serve(async (req: Request) => {
         );
       }
 
-      case "reconcile_orphans": {
-        // Find user_profiles where approval_status = 'REJECTED' or is_active = false that have no Auth account
-        const { data: candidates, error: candidateError } = await adminClient
-          .from("user_profiles")
-          .select("id, email, approval_status, is_active")
-          .or("approval_status.eq.REJECTED,is_active.eq.false");
-
-        if (candidateError) {
-          return new Response(
-            JSON.stringify({ error: "Failed to scan for orphaned profiles: " + candidateError.message }),
-            { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-          );
-        }
-
-        const reconciled = [];
-        for (const candidate of (candidates || [])) {
-          const { data: authUser, error: authGetError } = await adminClient.auth.admin.getUserById(candidate.id);
-          if (authGetError || !authUser?.user) {
-            const { error: purgeError } = await adminClient
-              .from("user_profiles")
-              .delete()
-              .eq("id", candidate.id);
-            if (!purgeError) {
-              reconciled.push({ id: candidate.id, email: candidate.email });
-            }
-          }
-        }
-
-        return new Response(
-          JSON.stringify({
-            success: true,
-            reconciled_count: reconciled.length,
-            reconciled_profiles: reconciled,
-          }),
-          { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-        );
-      }
+      // "reconcile_orphans" was removed: user_profiles.id references auth.users(id)
+      // ON DELETE CASCADE, so a profile without an auth user cannot exist, and delete_user
+      // now deletes the profile first. The app never called the action.
 
       default:
         return new Response(

@@ -73,7 +73,7 @@ async function main() {
   runPsql(mockSql);
 
   // Load base schema
-  const schemaSql = fs.readFileSync(path.resolve('supabase/schema.sql'), 'utf-8');
+  const schemaSql = fs.readFileSync(path.resolve('supabase/migrations/20261117_base_schema.sql'), 'utf-8');
   runPsql(schemaSql);
 
   // Load Revision 6 hardening migration

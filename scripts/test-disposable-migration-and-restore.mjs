@@ -57,7 +57,7 @@ async function main() {
     const mockSql = fs.readFileSync(path.resolve('scripts/setup-local-supabase-mock.sql'), 'utf-8');
     runPsql(mockSql);
 
-    const baseSchemaSql = fs.readFileSync(path.resolve('supabase/schema.sql'), 'utf-8');
+    const baseSchemaSql = fs.readFileSync(path.resolve('supabase/migrations/20261117_base_schema.sql'), 'utf-8');
     runPsql(baseSchemaSql);
     console.log('  ✓ Loaded mock auth & base schema into disposable database.');
 

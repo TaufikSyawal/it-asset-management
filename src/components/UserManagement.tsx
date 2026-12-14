@@ -119,9 +119,6 @@ export default function UserManagement({
   // Invite User State
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteName, setInviteName] = useState("");
-  const [inviteRole, setInviteRole] = useState<UserRole>("EMPLOYEE");
-  const [inviteAllCompanies, setInviteAllCompanies] = useState(false);
-  const [inviteAllowedCompanies, setInviteAllowedCompanies] = useState<string[]>([]);
   const [sendingInvite, setSendingInvite] = useState(false);
 
   // History State
@@ -289,9 +286,6 @@ export default function UserManagement({
       const res = await inviteUser({
         email: inviteEmail.trim(),
         name: inviteName.trim() || undefined,
-        role: inviteRole,
-        allCompanies: inviteAllCompanies,
-        allowedCompanies: inviteAllCompanies ? [] : inviteAllowedCompanies,
       });
 
       if (!res.success) {
@@ -302,9 +296,6 @@ export default function UserManagement({
       setIsInviteModalOpen(false);
       setInviteEmail("");
       setInviteName("");
-      setInviteRole("EMPLOYEE");
-      setInviteAllCompanies(false);
-      setInviteAllowedCompanies([]);
       await fetchUserDirectory();
       clearNotifications();
     } catch (err: any) {

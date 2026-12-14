@@ -1,6 +1,29 @@
 import { supabase, isSupabaseConfigured } from "@/lib/supabase";
+import { FunctionsHttpError } from "@supabase/supabase-js";
 import { UserRole, UserProfileDTO, UserRoleHistoryDTO, ApprovalStatus } from "@/types";
 import { getUserProfile } from "./authService";
+
+/**
+ * Call the admin-user-ops edge function.
+ * On a non-2xx answer supabase-js returns data: null and keeps the response in
+ * error.context, so the function's own JSON body ({ error: "..." }) is read from there
+ * and returned as data. Callers can then show the real message instead of
+ * "Edge Function returned a non-2xx status code".
+ */
+async function invokeAdminOps(options: { body: Record<string, unknown> }): Promise<{ data: any; error: any }> {
+  const result = await supabase.functions.invoke("admin-user-ops", options);
+  if (result.error instanceof FunctionsHttpError) {
+    try {
+      const payload = await result.error.context.json();
+      if (payload && typeof payload === "object") {
+        return { data: payload, error: result.error };
+      }
+    } catch {
+      // Body was not JSON: keep the generic error
+    }
+  }
+  return result;
+}
 
 /**
  * Fetch all enterprise user profiles
@@ -288,7 +311,7 @@ export async function createUser(payload: {
   }
 
   try {
-    const { data: edgeRes, error: edgeErr } = await supabase.functions.invoke("admin-user-ops", {
+    const { data: edgeRes, error: edgeErr } = await invokeAdminOps({
       body: {
         action: "create_user",
         email: cleanEmail,
@@ -316,12 +339,11 @@ export async function createUser(payload: {
  * Invite new user via secure backend Edge Function (email magic link)
  * Administrative operations strictly require Super Admin authorization on backend
  */
+// Invited users always start as EMPLOYEE, PENDING, with no company access (enforced by the
+// admin-user-ops edge function). Role and companies are set later through Edit Permissions.
 export async function inviteUser(payload: {
   email: string;
   name?: string;
-  role: UserRole;
-  allCompanies: boolean;
-  allowedCompanies: string[];
 }): Promise<{ success: boolean; message?: string; error?: string | null }> {
   if (!isSupabaseConfigured()) {
     return { success: false, error: "Database is not configured." };
@@ -331,14 +353,11 @@ export async function inviteUser(payload: {
   const cleanName = payload.name?.trim() || cleanEmail.split("@")[0];
 
   try {
-    const { data: edgeRes, error: edgeErr } = await supabase.functions.invoke("admin-user-ops", {
+    const { data: edgeRes, error: edgeErr } = await invokeAdminOps({
       body: {
         action: "invite_user",
         email: cleanEmail,
         name: cleanName,
-        role: payload.role,
-        allCompanies: payload.allCompanies,
-        allowedCompanies: payload.allowedCompanies,
       },
     });
 
@@ -371,7 +390,7 @@ export async function resetUserPassword(email: string): Promise<{ success: boole
   const cleanEmail = email.trim().toLowerCase();
 
   try {
-    const { data: edgeRes, error: edgeErr } = await supabase.functions.invoke("admin-user-ops", {
+    const { data: edgeRes, error: edgeErr } = await invokeAdminOps({
       body: {
         action: "reset_password",
         email: cleanEmail,
@@ -406,7 +425,7 @@ export async function toggleUserStatus(
   currentUserId?: string
 ): Promise<{ success: boolean; error?: string | null }> {
   try {
-    const { data: edgeRes, error: edgeErr } = await supabase.functions.invoke("admin-user-ops", {
+    const { data: edgeRes, error: edgeErr } = await invokeAdminOps({
       body: {
         action: "toggle_user_status",
         userId,
