@@ -246,7 +246,7 @@ async function main() {
 
     // 8. Test Safe Rollback Procedure
     console.log("\n--- 8. Testing Safe Rollback to Baseline ---");
-    const rollbackFile = path.resolve("supabase/migrations/20261119_user_management_hardening_v3_rollback.sql");
+    const rollbackFile = path.resolve("supabase/20261119_user_management_hardening_v3_rollback.sql");
     runPsqlFile(uniqueDbName, rollbackFile);
     assert(true, "Rollback SQL applied cleanly with ON_ERROR_STOP=1");
 

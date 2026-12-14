@@ -47,7 +47,7 @@ import { getAssets, getAssetById, archiveAsset, createEmptyStats } from "@/servi
 import { getUserProfile, signOut, onAuthStateChange } from "@/services/authService";
 import { registerAutoSyncListener, getOfflineScans, syncOfflineScans } from "@/services/offlineSyncService";
 import { getUsers } from "@/services/userManagementService";
-import { isSupabaseConfigured } from "@/lib/supabase";
+import { isSupabaseConfigured, getAuthLinkType } from "@/lib/supabase";
 
 export default function AppShell() {
   // Authentication & RBAC
@@ -189,26 +189,38 @@ export default function AppShell() {
     let mounted = true;
 
     if (isSupabaseConfigured()) {
-      getUserProfile()
-        .then((user) => {
-          if (!mounted) return;
-          if (user) {
-            setAuthenticatedUser(user);
-            setCurrentRole(user.role);
-            setIsAuthModalOpen(false);
-            // Route to user's authorized role workspace landing page
-            const defaultLanding = getDefaultLandingView(user.role);
-            setActiveView(defaultLanding);
-          } else {
-            setIsAuthModalOpen(true);
-          }
-        })
-        .catch((err) => {
-          console.warn("Initial auth check warning:", err);
-        });
+      // Invite / recovery link: the user must set a password first. Keep them out of the
+      // app and show the Set Password form (AuthModal) until that is done.
+      if (getAuthLinkType()) {
+        setAuthenticatedUser(null);
+        setIsAuthModalOpen(true);
+      } else {
+        getUserProfile()
+          .then((user) => {
+            if (!mounted) return;
+            if (user) {
+              setAuthenticatedUser(user);
+              setCurrentRole(user.role);
+              setIsAuthModalOpen(false);
+              // Route to user's authorized role workspace landing page
+              const defaultLanding = getDefaultLandingView(user.role);
+              setActiveView(defaultLanding);
+            } else {
+              setIsAuthModalOpen(true);
+            }
+          })
+          .catch((err) => {
+            console.warn("Initial auth check warning:", err);
+          });
+      }
 
       const authSub = onAuthStateChange((user, event) => {
         if (!mounted) return;
+        if (getAuthLinkType() && event !== "SIGNED_OUT") {
+          // Session comes from an invite / recovery link: wait for the new password
+          setIsAuthModalOpen(true);
+          return;
+        }
         if (event === "SIGNED_OUT" || !user) {
           setAuthenticatedUser(null);
           setIsAuthModalOpen(true);
@@ -223,7 +235,7 @@ export default function AppShell() {
 
       // Window focus and visibility listener to detect real-time role changes and deactivations
       const handleWindowFocus = () => {
-        if (document.visibilityState === "visible" && mounted) {
+        if (document.visibilityState === "visible" && mounted && !getAuthLinkType()) {
           getUserProfile(undefined, true)
             .then((refreshedUser) => {
               if (!mounted) return;

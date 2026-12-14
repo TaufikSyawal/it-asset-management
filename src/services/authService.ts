@@ -1,4 +1,4 @@
-import { supabase, isSupabaseConfigured } from "@/lib/supabase";
+import { supabase, isSupabaseConfigured, clearAuthLinkType } from "@/lib/supabase";
 import { UserRole, UserSession, ApprovalStatus } from "@/types";
 
 export interface LoginCredentials {
@@ -44,6 +44,9 @@ export async function signIn(credentials: LoginCredentials): Promise<{ user: Use
   if (!isSupabaseConfigured()) {
     return { user: null, error: "Supabase credentials are not configured in environment." };
   }
+
+  // A password sign-in ends any pending invite / recovery step
+  clearAuthLinkType();
 
   const { data, error } = await supabase.auth.signInWithPassword({
     email: credentials.email.trim().toLowerCase(),
@@ -161,6 +164,48 @@ export async function requestPasswordReset(email: string): Promise<{ success: bo
     };
   } catch (err: any) {
     return { success: false, error: err.message || "Failed to initiate password reset request." };
+  }
+}
+
+/**
+ * Set the password after opening an invite or password recovery link.
+ * The link gives a short session; this sets the password with it, then signs out,
+ * so the user signs in normally and the PENDING / REJECTED checks in signIn() apply.
+ */
+export async function setNewPassword(
+  password: string
+): Promise<{ success: boolean; email?: string; error?: string | null }> {
+  if (!isSupabaseConfigured()) {
+    return { success: false, error: "Supabase credentials are not configured in environment." };
+  }
+
+  // Same minimum as the admin-user-ops edge function
+  if (!password || password.length < 8) {
+    return { success: false, error: "The password must have at least 8 characters." };
+  }
+
+  try {
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session?.user) {
+      clearAuthLinkType();
+      return {
+        success: false,
+        error: "This link has expired or was already used. Ask your Super Admin for a new link, or use Forgot Password.",
+      };
+    }
+
+    const { data, error } = await supabase.auth.updateUser({ password });
+    if (error) {
+      return { success: false, error: error.message };
+    }
+
+    const email = data.user?.email || session.user.email || undefined;
+    // Keep the invite/recovery flag set until the next signIn(): supabase-js still sends a late
+    // USER_UPDATED event after this sign-out, and the flag makes the page ignore it.
+    await signOut();
+    return { success: true, email };
+  } catch (err: any) {
+    return { success: false, error: err.message || "Failed to set the new password." };
   }
 }
 
