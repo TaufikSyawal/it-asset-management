@@ -27,13 +27,31 @@ export interface ParsedAssetRow {
   errors: string[];
 }
 
+/**
+ * Turn an Excel date cell (serial number) or a DD/MM/YYYY text into YYYY-MM-DD.
+ * The serial number is read directly, without JS Date, so the time zone cannot shift the day.
+ * Other text is returned unchanged for the database to validate.
+ */
+function toIsoDate(value: unknown): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+
+  if (typeof value === "number") {
+    const d = XLSX.SSF.parse_date_code(value);
+    return d ? `${d.y}-${pad(d.m)}-${pad(d.d)}` : String(value);
+  }
+
+  const text = String(value ?? "").trim();
+  const dmy = text.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+  return dmy ? `${dmy[3]}-${pad(Number(dmy[2]))}-${pad(Number(dmy[1]))}` : text;
+}
+
 export function parseExcelInventory(buffer: ArrayBuffer | Buffer): {
   rows: ParsedAssetRow[];
   totalRows: number;
   validRows: number;
   invalidRows: number;
 } {
-  const workbook = XLSX.read(buffer, { type: "buffer", cellDates: true });
+  const workbook = XLSX.read(buffer, { type: "buffer" });
   const firstSheetName = workbook.SheetNames[0];
   const sheet = workbook.Sheets[firstSheetName];
   const rawData: any[] = XLSX.utils.sheet_to_json(sheet, { defval: "" });
@@ -45,16 +63,17 @@ export function parseExcelInventory(buffer: ArrayBuffer | Buffer): {
     const errors: string[] = [];
 
     // Flexible column resolution (case-insensitive & trim)
-    const findVal = (keys: string[]): string => {
+    const findRaw = (keys: string[]): unknown => {
       for (const k of keys) {
         for (const [sheetKey, val] of Object.entries(item)) {
           if (sheetKey.trim().toLowerCase() === k.toLowerCase()) {
-            return String(val).trim();
+            return val;
           }
         }
       }
       return "";
     };
+    const findVal = (keys: string[]): string => String(findRaw(keys)).trim();
 
     const assetTag = findVal(["Asset Tag", "Tag", "Asset No", "Asset ID"]);
     const assetName = findVal(["Asset Name", "Name", "Device Name", "Description"]);
@@ -68,7 +87,7 @@ export function parseExcelInventory(buffer: ArrayBuffer | Buffer): {
     const conditionRaw = findVal(["Physical Condition", "Condition"]).toUpperCase();
     const employeeName = findVal(["Assigned Employee", "Employee", "User", "PIC"]);
     const location = findVal(["Location", "Site", "Building", "Room"]) || "HQ";
-    const purchaseDateRaw = findVal(["Purchase Date", "PO Date", "Date of Purchase"]);
+    const purchaseDateRaw = toIsoDate(findRaw(["Purchase Date", "PO Date", "Date of Purchase"]));
     const purchaseCostRaw = findVal(["Purchase Cost", "Cost", "Price", "Amount"]);
     const usefulLifeRaw = findVal(["Useful Life", "Useful Life (Months)", "Depreciation Months"]);
     const laptopCode = findVal(["Laptop Code", "Code", "Inventory Code"]);
