@@ -422,7 +422,7 @@ export default function AssetModal({
                   className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-medium focus:ring-2 focus:ring-brand-500 focus:outline-hidden disabled:bg-slate-100 disabled:text-slate-500"
                 >
                   <option value="">— Unassigned (Available in Pool) —</option>
-                  {employees.map((emp) => (
+                  {employees.filter((e) => e.status !== "INACTIVE" || e.id === formData.assignedEmployeeId).map((emp) => (
                     <option key={emp.id} value={emp.id}>
                       {emp.name} ({emp.employeeId} - {emp.company?.code || "Entity"})
                     </option>

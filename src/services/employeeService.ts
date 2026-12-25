@@ -136,3 +136,39 @@ export async function createEmployee(payload: {
     return { employee: null, error: err.message };
   }
 }
+
+/**
+ * Update an employee's details or status. The database allows this for SUPER_ADMIN only.
+ * Employees are never deleted, so that asset history keeps pointing to them.
+ */
+export async function updateEmployee(
+  id: string,
+  changes: {
+    employeeId?: string;
+    name?: string;
+    email?: string;
+    department?: string;
+    companyId?: string;
+    status?: "ACTIVE" | "INACTIVE";
+  }
+): Promise<{ error: string | null }> {
+  if (!isSupabaseConfigured()) {
+    return { error: "Database is not configured." };
+  }
+
+  const row: Record<string, string | null> = {};
+  if (changes.employeeId !== undefined) row.employee_id = changes.employeeId.trim();
+  if (changes.name !== undefined) row.name = changes.name.trim();
+  if (changes.email !== undefined) row.email = changes.email.trim() || null;
+  if (changes.department !== undefined) row.department = changes.department.trim() || null;
+  if (changes.companyId !== undefined) row.company_id = changes.companyId;
+  if (changes.status !== undefined) row.status = changes.status;
+
+  // An update blocked by row level security returns no error, only no rows
+  const { data, error } = await supabase.from("employees").update(row).eq("id", id).select("id");
+  if (error) return { error: error.message };
+  if (!data || data.length === 0) {
+    return { error: "Only a Super Admin can change employee data." };
+  }
+  return { error: null };
+}

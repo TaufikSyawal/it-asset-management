@@ -269,7 +269,7 @@ export default function AssetAssignModal({
                 className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-medium focus:ring-2 focus:ring-brand-500 focus:outline-hidden"
               >
                 <option value="">— Choose an Employee —</option>
-                {employees.map((emp) => (
+                {employees.filter((e) => e.status !== "INACTIVE").map((emp) => (
                   <option key={emp.id} value={emp.id}>
                     {emp.name} ({emp.employeeId} • {emp.company?.code} • {emp.department || "General"})
                   </option>

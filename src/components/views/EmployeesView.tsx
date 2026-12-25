@@ -2,9 +2,9 @@
 
 import React, { useState } from "react";
 import { EmployeeDTO, AssetDTO, CompanyDTO, UserRole } from "@/types";
-import { Users, Building, Laptop, Mail, Search, Plus, UserCheck, X, AlertCircle } from "lucide-react";
+import { Users, Building, Laptop, Mail, Search, Plus, UserCheck, X, AlertCircle, Pencil, UserX, RotateCcw } from "lucide-react";
 import { ROLE_PERMISSIONS } from "@/lib/permissions";
-import { createEmployee } from "@/services/employeeService";
+import { createEmployee, updateEmployee } from "@/services/employeeService";
 
 interface EmployeesViewProps {
   employees: EmployeeDTO[];
@@ -39,6 +39,45 @@ export default function EmployeesView({
   const [error, setError] = useState<string | null>(null);
 
   const permissions = ROLE_PERMISSIONS[currentRole];
+  const isSuperAdmin = currentRole === "SUPER_ADMIN";
+  const [editingId, setEditingId] = useState<string | null>(null);
+
+  const openAddModal = (companyId: string) => {
+    setEditingId(null);
+    setError(null);
+    setNewName("");
+    setNewEmpId("");
+    setNewEmail("");
+    setNewDept("Operations");
+    setNewCompanyId(companyId);
+    setIsAddModalOpen(true);
+  };
+
+  const openEditModal = (emp: EmployeeDTO) => {
+    setEditingId(emp.id);
+    setError(null);
+    setNewName(emp.name);
+    setNewEmpId(emp.employeeId);
+    setNewEmail(emp.email || "");
+    setNewDept(emp.department || "");
+    setNewCompanyId(emp.companyId);
+    setIsAddModalOpen(true);
+  };
+
+  const handleToggleStatus = async (emp: EmployeeDTO) => {
+    const deactivate = emp.status !== "INACTIVE";
+    const question = deactivate
+      ? `Deactivate ${emp.name}? Asset history is kept, but no new device can be assigned.`
+      : `Reactivate ${emp.name}?`;
+    if (!window.confirm(question)) return;
+
+    const res = await updateEmployee(emp.id, { status: deactivate ? "INACTIVE" : "ACTIVE" });
+    if (res.error) {
+      window.alert(res.error);
+      return;
+    }
+    onRefreshMetadata();
+  };
 
   const filteredEmployees = employees.filter((emp) => {
     if (companyFilter !== "ALL" && emp.companyId !== companyFilter) return false;
@@ -58,13 +97,16 @@ export default function EmployeesView({
     setError(null);
 
     try {
-      const res = await createEmployee({
+      const fields = {
         name: newName.trim(),
         employeeId: newEmpId.trim(),
         companyId: newCompanyId,
-        department: newDept.trim() || undefined,
-        email: newEmail.trim() || undefined,
-      });
+        department: newDept.trim(),
+        email: newEmail.trim(),
+      };
+      const res = editingId
+        ? await updateEmployee(editingId, fields)
+        : await createEmployee(fields);
 
       if (res.error) {
         throw new Error(res.error);
@@ -76,7 +118,7 @@ export default function EmployeesView({
       setNewEmail("");
       onRefreshMetadata();
     } catch (err: any) {
-      setError(err.message || "Failed to create employee");
+      setError(err.message || "Failed to save employee");
     } finally {
       setLoading(false);
     }
@@ -126,10 +168,7 @@ export default function EmployeesView({
           {/* Add Employee Button (Only for permitted roles) */}
           {permissions.canCreateAssets && (
             <button
-              onClick={() => {
-                setNewCompanyId(companies[0]?.id || "");
-                setIsAddModalOpen(true);
-              }}
+              onClick={() => openAddModal(companies[0]?.id || "")}
               className="px-3 py-1.5 bg-brand-600 hover:bg-brand-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-2xs transition-colors shrink-0"
             >
               <Plus className="w-3.5 h-3.5" />
@@ -153,10 +192,7 @@ export default function EmployeesView({
           </p>
           {permissions.canCreateAssets && (
             <button
-              onClick={() => {
-                setNewCompanyId(companyFilter !== "ALL" ? companyFilter : companies[0]?.id || "");
-                setIsAddModalOpen(true);
-              }}
+              onClick={() => openAddModal(companyFilter !== "ALL" ? companyFilter : companies[0]?.id || "")}
               className="px-3 py-1.5 bg-brand-600 hover:bg-brand-700 text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 shadow-2xs transition-colors"
             >
               <Plus className="w-3.5 h-3.5" />
@@ -197,6 +233,36 @@ export default function EmployeesView({
                       </div>
                     )}
                   </div>
+
+                  {(isSuperAdmin || emp.status === "INACTIVE") && (
+                    <div className="mt-3 flex items-center gap-3 text-[11px] font-bold">
+                      {emp.status === "INACTIVE" && (
+                        <span className="px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
+                          Inactive
+                        </span>
+                      )}
+                      {isSuperAdmin && (
+                        <>
+                          <button
+                            onClick={() => openEditModal(emp)}
+                            className="ml-auto text-slate-600 hover:text-slate-900 flex items-center gap-1"
+                          >
+                            <Pencil className="w-3 h-3" />
+                            <span>Edit</span>
+                          </button>
+                          <button
+                            onClick={() => handleToggleStatus(emp)}
+                            className={`flex items-center gap-1 ${
+                              emp.status === "INACTIVE" ? "text-emerald-700" : "text-rose-600"
+                            }`}
+                          >
+                            {emp.status === "INACTIVE" ? <RotateCcw className="w-3 h-3" /> : <UserX className="w-3 h-3" />}
+                            <span>{emp.status === "INACTIVE" ? "Reactivate" : "Deactivate"}</span>
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {/* Custody Summary */}
@@ -205,7 +271,7 @@ export default function EmployeesView({
                     <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
                       Assigned Hardware ({assignedDevices.length})
                     </span>
-                    {permissions.canAssignAssets && (
+                    {permissions.canAssignAssets && emp.status !== "INACTIVE" && (
                       <button
                         onClick={() => onAssignToEmployee(emp.id)}
                         className="text-[11px] font-bold text-brand-600 hover:text-brand-800 flex items-center gap-0.5"
@@ -251,7 +317,7 @@ export default function EmployeesView({
             <div className="px-6 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Users className="w-4 h-4 text-brand-600" />
-                <h3 className="font-bold text-sm text-slate-900">Add New Employee</h3>
+                <h3 className="font-bold text-sm text-slate-900">{editingId ? "Edit Employee" : "Add New Employee"}</h3>
               </div>
               <button
                 onClick={() => setIsAddModalOpen(false)}
@@ -343,7 +409,7 @@ export default function EmployeesView({
                   disabled={loading}
                   className="px-3 py-1.5 bg-brand-600 hover:bg-brand-700 text-white rounded-lg font-semibold shadow-2xs disabled:opacity-50"
                 >
-                  {loading ? "Saving..." : "Add to Directory"}
+                  {loading ? "Saving..." : editingId ? "Save Changes" : "Add to Directory"}
                 </button>
               </div>
             </form>
