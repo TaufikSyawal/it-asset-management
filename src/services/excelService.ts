@@ -57,6 +57,48 @@ export async function executeBatchImport(
 
       // 3. Batch insert valid rows
       const validRows = parsedRows.filter((r) => r.isValid);
+
+      // Match every employee name before writing anything, so a wrong name never
+      // leaves half a file imported (importing it again would duplicate those rows)
+      const holderByRow = new Map<number, string>();
+      const namedRows = validRows.filter((r) => r.employeeName);
+      if (namedRows.length > 0) {
+        const { data: employees, error: empErr } = await supabase
+          .from("employees")
+          .select("id, name, company_id, status");
+        if (empErr || !employees) throw new Error("Could not retrieve the employee directory");
+
+        const normalize = (name: string) => name.trim().replace(/\s+/g, " ").toLowerCase();
+        const problems: string[] = [];
+
+        for (const row of namedRows) {
+          const compId = companyMap[row.companyCode] || defaultCompanyId;
+          const matches = employees.filter(
+            (e) =>
+              e.company_id === compId &&
+              e.status !== "INACTIVE" &&
+              normalize(e.name) === normalize(row.employeeName!)
+          );
+          if (matches.length === 1) {
+            holderByRow.set(row.rowNumber, matches[0].id);
+          } else {
+            problems.push(
+              `Row ${row.rowNumber}: ${matches.length === 0 ? "no active employee" : "more than one employee"} named "${row.employeeName}" in ${row.companyCode}`
+            );
+          }
+        }
+
+        if (problems.length > 0) {
+          return {
+            success: false,
+            inserted: 0,
+            updated: 0,
+            failed: problems.length,
+            errors: [...problems, "Nothing was imported. Fix the names or add the employees, then try again."],
+          };
+        }
+      }
+
       let inserted = 0;
       let failed = 0;
       const errors: string[] = [];
@@ -65,6 +107,7 @@ export async function executeBatchImport(
         try {
           const compId = companyMap[row.companyCode] || defaultCompanyId;
           const isDuplicate = existingTagMap.has(row.assetTag.toUpperCase());
+          const holderId = holderByRow.get(row.rowNumber);
           const assetId = `ast_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
 
           const newAsset = {
@@ -79,7 +122,8 @@ export async function executeBatchImport(
             ram: row.ram || "8GB",
             serial_number: row.serialNumber || null,
             mac_address: row.macAddress || null,
-            status: row.status,
+            // The assignment below sets IN_USE and the holder, and records the custody history
+            status: holderId ? "AVAILABLE" : row.status,
             physical_condition: row.physicalCondition,
             location: row.location || "HQ",
             purchase_date: row.purchaseDate || null,
@@ -108,6 +152,22 @@ export async function executeBatchImport(
               action: "EXCEL_IMPORT",
               notes: `Imported via batch Excel file (${row.assetTag})`,
             });
+
+            if (holderId) {
+              const { error: asgErr } = await supabase.rpc("perform_asset_assignment", {
+                p_asset_id: assetId,
+                p_action_type: "ASSIGN",
+                p_employee_id: holderId,
+                p_condition: row.physicalCondition,
+                p_handover_doc_ref: null,
+                p_notes: "Assigned during Excel import",
+              });
+              if (asgErr) {
+                errors.push(
+                  `Row ${row.rowNumber} (${row.assetTag}): imported, but not assigned to ${row.employeeName}: ${asgErr.message}`
+                );
+              }
+            }
           }
         } catch (err: any) {
           failed++;

@@ -55,13 +55,14 @@ export default function ExcelImportModal({
     try {
       const result = await executeBatchImport(file, previewData.rows);
       if (!result.success) {
-        throw new Error(result.errors.join(", ") || "Batch import failed");
+        throw new Error(result.errors.join("\n") || "Batch import failed");
       }
 
       setImportResult({
         message: `Successfully imported ${result.inserted} assets into the database.`,
         inserted: result.inserted,
         failed: result.failed,
+        warnings: result.errors,
       });
       onSuccess();
     } catch (err: any) {
@@ -102,7 +103,7 @@ export default function ExcelImportModal({
           {error && (
             <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 text-xs flex items-center gap-2">
               <AlertTriangle className="w-4 h-4 shrink-0 text-rose-600" />
-              <span>{error}</span>
+              <span className="whitespace-pre-line">{error}</span>
             </div>
           )}
 
@@ -113,8 +114,13 @@ export default function ExcelImportModal({
               </div>
               <h4 className="text-base font-bold text-slate-900">Import Completed Successfully</h4>
               <p className="text-xs text-slate-600 max-w-md mx-auto">
-                {importResult.message} All validated assets have been cleanly written to the database.
+                {importResult.message}
               </p>
+              {importResult.warnings?.length > 0 && (
+                <div className="max-w-md mx-auto p-3 bg-amber-50 border border-amber-200 rounded-xl text-amber-800 text-xs text-left whitespace-pre-line">
+                  {importResult.warnings.join("\n")}
+                </div>
+              )}
               <div className="pt-4">
                 <button
                   onClick={onClose}
