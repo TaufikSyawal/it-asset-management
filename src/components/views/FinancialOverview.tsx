@@ -1,5 +1,6 @@
 "use client";
 
+import { calculateDepreciation } from "@/lib/depreciation";
 import React, { useState } from "react";
 import { UserRole, AssetDTO, CompanyDTO, DashboardStats } from "@/types";
 import { ROLE_PERMISSIONS } from "@/lib/permissions";
@@ -68,9 +69,8 @@ export default function FinancialOverview({
     0
   );
   const monthlyDepreciation = filteredAssets.reduce((sum, a) => {
-    const cost = Number(a.purchaseCost) || 0;
-    const months = Number(a.usefulLifeMonths) || 36;
-    return sum + (months > 0 ? cost / months : 0);
+    const depreciation = calculateDepreciation(a.purchaseCost, a.purchaseDate, a.usefulLifeMonths);
+    return sum + (depreciation?.monthlyDepreciation || 0);
   }, 0);
 
   const formatCurrency = (val?: number | null) => {

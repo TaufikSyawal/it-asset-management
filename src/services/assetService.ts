@@ -1,3 +1,4 @@
+import { calculateDepreciation } from "@/lib/depreciation";
 import { supabase, isSupabaseConfigured } from "@/lib/supabase";
 import { AssetDTO, AssetFilters, CompanyDTO, EmployeeDTO, AssetPhotoDTO, DashboardStats } from "@/types";
 
@@ -31,6 +32,8 @@ export function mapRowToAssetDTO(row: any): AssetDTO {
   }));
 
   const primaryPhoto = photos.find((p) => p.isPrimary) || photos[0] || null;
+
+  const depreciation = calculateDepreciation(row.purchase_cost, row.purchase_date, row.useful_life_months);
 
   return {
     id: row.id,
@@ -71,12 +74,9 @@ export function mapRowToAssetDTO(row: any): AssetDTO {
     purchaseCost: row.purchase_cost !== null && row.purchase_cost !== undefined ? Number(row.purchase_cost) : undefined,
     usefulLifeMonths: row.useful_life_months,
     depreciationMethod: row.depreciation_method,
-    accumulatedDepreciation:
-      row.accumulated_depreciation !== null && row.accumulated_depreciation !== undefined
-        ? Number(row.accumulated_depreciation)
-        : undefined,
-    netBookValue:
-      row.net_book_value !== null && row.net_book_value !== undefined ? Number(row.net_book_value) : undefined,
+    // Cost is null for roles without financial access, so nothing is calculated for them
+    accumulatedDepreciation: depreciation?.accumulatedDepreciation,
+    netBookValue: depreciation?.netBookValue,
     depreciationStartDate: row.depreciation_start_date,
     laptopCode: row.laptop_code,
     laptopAccount: row.laptop_account,
@@ -565,7 +565,7 @@ export async function computeStats(companyId?: string): Promise<DashboardStats> 
   try {
     let query = supabase
       .from("assets_view")
-      .select("id, company_id, status, physical_condition, is_duplicate_tag, category, serial_number, purchase_cost, net_book_value")
+      .select("id, company_id, status, physical_condition, is_duplicate_tag, category, serial_number, purchase_cost, purchase_date, useful_life_months")
       .eq("is_archived", false);
 
     if (companyId && companyId !== "ALL") {
@@ -681,10 +681,8 @@ export async function computeStats(companyId?: string): Promise<DashboardStats> 
         hasFinancials = true;
         totalPurchaseCost += Number(r.purchase_cost);
       }
-      if (r.net_book_value !== null && r.net_book_value !== undefined) {
-        hasFinancials = true;
-        totalNetBookValue += Number(r.net_book_value);
-      }
+      totalNetBookValue +=
+        calculateDepreciation(r.purchase_cost, r.purchase_date, r.useful_life_months)?.netBookValue || 0;
     }
 
     const byCompany = Array.from(companyCountMap.values()).map((c) => ({
