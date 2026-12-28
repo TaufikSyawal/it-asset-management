@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { AssetDTO, CompanyDTO, EmployeeDTO, UserRole, AssetCategory, AssetStatus, PhysicalCondition, DepreciationMethod } from "@/types";
 import { ROLE_PERMISSIONS } from "@/lib/permissions";
+import { getAssetFinancialValidationError } from "@/lib/assetFinancialValidation";
 import { createAsset, updateAsset } from "@/services/assetService";
 import { X, Save, AlertCircle, Laptop, Cpu, ShieldAlert } from "lucide-react";
 
@@ -118,6 +119,18 @@ export default function AssetModal({
     setLoading(true);
     setError(null);
 
+    if (permissions.canViewFinancials) {
+      const financialError = getAssetFinancialValidationError(
+        formData.purchaseCost,
+        formData.usefulLifeMonths
+      );
+      if (financialError) {
+        setError(financialError);
+        return;
+      }
+    }
+
+    setLoading(true);
     try {
       const payload = {
         ...formData,
@@ -514,6 +527,8 @@ export default function AssetModal({
                   </label>
                   <input
                     type="number"
+                    min="0"
+                    step="0.01"
                     value={formData.purchaseCost}
                     onChange={(e) => setFormData({ ...formData, purchaseCost: e.target.value })}
                     placeholder="e.g. 24500000"
@@ -527,6 +542,8 @@ export default function AssetModal({
                   </label>
                   <input
                     type="number"
+                    min="1"
+                    step="1"
                     value={formData.usefulLifeMonths}
                     onChange={(e) => setFormData({ ...formData, usefulLifeMonths: e.target.value })}
                     placeholder="e.g. 36 or 48"

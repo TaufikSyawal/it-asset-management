@@ -440,9 +440,9 @@ export default function AppShell() {
   };
 
   return (
-    <div className="min-h-screen flex bg-slate-50 text-slate-900 font-sans antialiased">
+    <div className="h-screen overflow-hidden flex bg-slate-50 text-slate-900 font-sans antialiased">
       {/* Desktop Sidebar */}
-      <div className="hidden lg:flex shrink-0">
+      <div className="hidden lg:flex h-full shrink-0">
         <Sidebar
           currentRole={currentRole}
           activeView={activeView}
@@ -481,7 +481,7 @@ export default function AppShell() {
       )}
 
       {/* Main Content Column */}
-      <div className="flex-1 flex flex-col min-w-0 overflow-y-auto h-screen">
+      <div className="flex-1 flex flex-col min-w-0 min-h-0 overflow-y-auto h-full">
         {/* Database Sync Banner */}
         <DbStatusBanner onRefresh={() => { fetchMetadata(); fetchAssets(); }} />
 
