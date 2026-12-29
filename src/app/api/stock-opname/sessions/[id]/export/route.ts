@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
-import { getSession } from "@/lib/auth";
-import { ROLE_PERMISSIONS } from "@/lib/permissions";
+import { prisma } from "@/backend/prisma";
+import { getSession } from "@/backend/auth";
+import { ROLE_PERMISSIONS } from "@/shared/permissions";
 import * as XLSX from "xlsx";
-import { sanitizeExcelCell } from "@/lib/format";
+import { sanitizeExcelCell } from "@/shared/format";
 
 export async function GET(
   request: Request,

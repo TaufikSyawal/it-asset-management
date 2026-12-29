@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
-import { getSession } from "@/lib/auth";
-import { ROLE_PERMISSIONS, sanitizeAssetForRole } from "@/lib/permissions";
-import { AssignmentAction, PhysicalCondition } from "@/types";
+import { prisma } from "@/backend/prisma";
+import { getSession } from "@/backend/auth";
+import { ROLE_PERMISSIONS, sanitizeAssetForRole } from "@/shared/permissions";
+import { AssignmentAction, PhysicalCondition } from "@/shared/types";
 
 export async function POST(
   request: Request,

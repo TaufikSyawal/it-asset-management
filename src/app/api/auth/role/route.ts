@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { UserRole } from "@/types";
-import { DEMO_USERS } from "@/lib/auth";
+import { UserRole } from "@/shared/types";
+import { DEMO_USERS } from "@/backend/auth";
 
 export async function POST(request: Request) {
   try {

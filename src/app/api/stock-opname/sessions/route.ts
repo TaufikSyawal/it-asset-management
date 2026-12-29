@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
-import { getSession } from "@/lib/auth";
-import { ROLE_PERMISSIONS } from "@/lib/permissions";
-import { StockOpnameSessionDTO, StockOpnameSessionStats } from "@/types";
+import { prisma } from "@/backend/prisma";
+import { getSession } from "@/backend/auth";
+import { ROLE_PERMISSIONS } from "@/shared/permissions";
+import { StockOpnameSessionDTO, StockOpnameSessionStats } from "@/shared/types";
 
 export async function GET(request: Request) {
   try {

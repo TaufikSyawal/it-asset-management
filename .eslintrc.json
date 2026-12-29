@@ -1,0 +1,21 @@
+{
+  "extends": "next/core-web-vitals",
+  "overrides": [
+    {
+      "files": ["src/frontend/**/*.{ts,tsx}"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["@/backend/*", "@backend/*", "*/backend/*", "@prisma/client"],
+                "message": "Frontend modules cannot import backend or Prisma code directly. Use @/frontend/services or @/shared/*."
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

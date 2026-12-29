@@ -1,53 +1,56 @@
 "use client";
 
 import React, { useState, useEffect, useCallback, useRef } from "react";
-import Sidebar from "@/components/Sidebar";
-import TopNav from "@/components/TopNav";
-import DbStatusBanner from "@/components/DbStatusBanner";
-import AuthModal from "@/components/AuthModal";
+import Sidebar from "@/frontend/components/Sidebar";
+import TopNav from "@/frontend/components/TopNav";
+import DbStatusBanner from "@/frontend/components/DbStatusBanner";
+import AuthModal from "@/frontend/components/AuthModal";
 
 // Views
-import ManagementOverview from "@/components/views/ManagementOverview";
-import ITOperationsOverview from "@/components/views/ITOperationsOverview";
-import FinancialOverview from "@/components/views/FinancialOverview";
-import AuditOverview from "@/components/views/AuditOverview";
-import AssetInventoryView from "@/components/views/AssetInventoryView";
-import EmployeesView from "@/components/views/EmployeesView";
-import AssignmentsView from "@/components/views/AssignmentsView";
-import MaintenanceView from "@/components/views/MaintenanceView";
-import StockOpnameView from "@/components/views/StockOpnameView";
-import ReportsView from "@/components/views/ReportsView";
-import AuditHistoryView from "@/components/views/AuditHistoryView";
-import CompanyManagementView from "@/components/views/CompanyManagementView";
-import UserManagement from "@/components/UserManagement";
-import SettingsView from "@/components/views/SettingsView";
-import EmployeeDashboardView from "@/components/views/EmployeeDashboardView";
-import ProfileView from "@/components/views/ProfileView";
-import AccessDeniedView from "@/components/views/AccessDeniedView";
+import ManagementOverview from "@/frontend/components/views/ManagementOverview";
+import ITOperationsOverview from "@/frontend/components/views/ITOperationsOverview";
+import FinancialOverview from "@/frontend/components/views/FinancialOverview";
+import AuditOverview from "@/frontend/components/views/AuditOverview";
+import AssetInventoryView from "@/frontend/components/views/AssetInventoryView";
+import EmployeesView from "@/frontend/components/views/EmployeesView";
+import AssignmentsView from "@/frontend/components/views/AssignmentsView";
+import MaintenanceView from "@/frontend/components/views/MaintenanceView";
+import StockOpnameView from "@/frontend/components/views/StockOpnameView";
+import ReportsView from "@/frontend/components/views/ReportsView";
+import AuditHistoryView from "@/frontend/components/views/AuditHistoryView";
+import CompanyManagementView from "@/frontend/components/views/CompanyManagementView";
+import UserManagement from "@/frontend/components/UserManagement";
+import SettingsView from "@/frontend/components/views/SettingsView";
+import EmployeeDashboardView from "@/frontend/components/views/EmployeeDashboardView";
+import ProfileView from "@/frontend/components/views/ProfileView";
+import AccessDeniedView from "@/frontend/components/views/AccessDeniedView";
 
 // Modals & Drawers
-import AssetModal from "@/components/AssetModal";
-import AssetAssignModal from "@/components/AssetAssignModal";
-import AssetDetailDrawer from "@/components/AssetDetailDrawer";
-import ExcelImportModal from "@/components/ExcelImportModal";
-import QRLabelModal from "@/components/QRLabelModal";
+import AssetModal from "@/frontend/components/AssetModal";
+import AssetAssignModal from "@/frontend/components/AssetAssignModal";
+import AssetDetailDrawer from "@/frontend/components/AssetDetailDrawer";
+import ExcelImportModal from "@/frontend/components/ExcelImportModal";
+import QRLabelModal from "@/frontend/components/QRLabelModal";
 
 // Types, Permissions & Services
-import { AssetDTO, CompanyDTO, EmployeeDTO, UserRole, AssignmentAction, UserSession } from "@/types";
+import { AssetDTO, CompanyDTO, EmployeeDTO, UserRole, AssignmentAction, UserSession } from "@/shared/types";
 import {
   NavView,
   isViewAllowed,
   getDefaultLandingView,
   ROLE_METADATA,
   ROLE_PERMISSIONS,
-} from "@/lib/permissions";
-import { getCompanies } from "@/services/companyService";
-import { getEmployees } from "@/services/employeeService";
-import { getAssets, getAllAssetsForScope, getAssetById, archiveAsset, createEmptyStats } from "@/services/assetService";
-import { OverviewSkeleton } from "@/components/ui/Skeleton";
-import { getUserProfile, signOut, onAuthStateChange, isCloudAuthMode, getAuthLinkType } from "@/services/authService";
-import { registerAutoSyncListener, getOfflineScans, syncOfflineScans } from "@/services/offlineSyncService";
-import { getUsers } from "@/services/userManagementService";
+} from "@/shared/permissions";
+import { getCompanies } from "@/frontend/services/companyService";
+import { getEmployees } from "@/frontend/services/employeeService";
+import { getAssets, getAllAssetsForScope, getAssetById, archiveAsset, createEmptyStats } from "@/frontend/services/assetService";
+import { OverviewSkeleton } from "@/frontend/components/ui/Skeleton";
+import ConfirmActionModal from "@/frontend/components/ui/ConfirmActionModal";
+import { EntityBadge } from "@/frontend/components/ui/EntityBadge";
+import { Trash2 } from "lucide-react";
+import { getUserProfile, signOut, onAuthStateChange, isCloudAuthMode, getAuthLinkType } from "@/frontend/services/authService";
+import { registerAutoSyncListener, getOfflineScans, syncOfflineScans } from "@/frontend/services/offlineSyncService";
+import { getUsers } from "@/frontend/services/userManagementService";
 
 export default function AppShell() {
   // Authentication & RBAC (least-privilege initial state until auth resolves)
@@ -117,6 +120,9 @@ export default function AppShell() {
   const [selectedAsset, setSelectedAsset] = useState<AssetDTO | null>(null);
 
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
+  const [assetToArchive, setAssetToArchive] = useState<AssetDTO | null>(null);
+  const [archivingAsset, setArchivingAsset] = useState(false);
+  const [archiveError, setArchiveError] = useState<string | null>(null);
 
   const [isLabelModalOpen, setIsLabelModalOpen] = useState(false);
   const [assetsToPrint, setAssetsToPrint] = useState<AssetDTO[]>([]);
@@ -423,17 +429,29 @@ export default function AppShell() {
     }
   };
 
-  const handleArchiveAsset = async (asset: AssetDTO) => {
-    const confirmMsg = `Are you sure you want to archive asset ${asset.assetTag} (${asset.assetName})?\n\nThis will soft-archive the record and preserve its entire audit history.`;
-    if (!window.confirm(confirmMsg)) return;
+  const handleArchiveAsset = (asset: AssetDTO) => {
+    setArchiveError(null);
+    setAssetToArchive(asset);
+  };
 
-    const res = await archiveAsset(asset.id);
-    if (res.success) {
-      fetchAssets();
-      fetchScopedAssets();
-      fetchMetadata();
-    } else {
-      alert(res.error || "Failed to archive asset");
+  const confirmArchiveAsset = async () => {
+    if (!assetToArchive) return;
+    setArchivingAsset(true);
+    setArchiveError(null);
+    try {
+      const res = await archiveAsset(assetToArchive.id);
+      if (res.success) {
+        setAssetToArchive(null);
+        fetchAssets();
+        fetchScopedAssets();
+        fetchMetadata();
+      } else {
+        setArchiveError(res.error || "Failed to archive asset");
+      }
+    } catch (err: any) {
+      setArchiveError(err?.message || "Failed to archive asset");
+    } finally {
+      setArchivingAsset(false);
     }
   };
 
@@ -567,7 +585,22 @@ export default function AppShell() {
         />
 
         {/* Page Content View Router with Strict Authorization Verification */}
-        <main className="flex-1 p-6 max-w-[1440px] w-full mx-auto">
+        <main
+          className={`flex-1 w-full mx-auto px-4 py-5 xl:px-6 ${
+            [
+              "inventory",
+              "employees",
+              "assignments",
+              "stock_opname",
+              "users",
+              "audit_history",
+              "maintenance",
+              "reports",
+            ].includes(activeView)
+              ? "max-w-none"
+              : "max-w-[1440px]"
+          }`}
+        >
           {!authResolved ? (
             <OverviewSkeleton />
           ) : !isViewAllowed(currentRole, activeView) ? (
@@ -915,6 +948,55 @@ export default function AppShell() {
         onClose={() => setIsLabelModalOpen(false)}
         assets={assetsToPrint}
       />
+
+      <ConfirmActionModal
+        isOpen={!!assetToArchive}
+        onClose={() => {
+          if (!archivingAsset) {
+            setAssetToArchive(null);
+            setArchiveError(null);
+          }
+        }}
+        onConfirm={confirmArchiveAsset}
+        tone="danger"
+        icon={<Trash2 className="w-5 h-5" />}
+        title={
+          assetToArchive ? (
+            <>
+              Archive asset{" "}
+              <span className="font-mono font-num tabular-nums">{assetToArchive.assetTag}</span>?
+            </>
+          ) : (
+            "Archive asset?"
+          )
+        }
+        description="This will remove the asset from active inventory and move it to the archived repository. Audit logs and custody history remain preserved."
+        confirmLabel="Archive asset"
+        loading={archivingAsset}
+        error={archiveError}
+      >
+        {assetToArchive && (
+          <>
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-sm font-semibold text-[#171717] truncate">
+                {assetToArchive.assetName}
+              </p>
+              <EntityBadge code={assetToArchive.company?.code} size="xs" />
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <p className="font-mono font-num tabular-nums text-xs text-[#525252]">
+                S/N {assetToArchive.serialNumber || "Unrecorded"}
+              </p>
+              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-medium bg-white border border-[#E5E5E5] text-[#525252]">
+                {assetToArchive.status
+                  .replace(/_/g, " ")
+                  .toLowerCase()
+                  .replace(/^\w/, (c) => c.toUpperCase())}
+              </span>
+            </div>
+          </>
+        )}
+      </ConfirmActionModal>
     </div>
   );
 }

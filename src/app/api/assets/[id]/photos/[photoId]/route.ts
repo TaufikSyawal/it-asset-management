@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
-import { getSession } from "@/lib/auth";
-import { ROLE_PERMISSIONS } from "@/lib/permissions";
-import { storageProvider } from "@/lib/storage";
+import { prisma } from "@/backend/prisma";
+import { getSession } from "@/backend/auth";
+import { ROLE_PERMISSIONS } from "@/shared/permissions";
+import { storageProvider } from "@/backend/storage";
 
 export async function GET(
   request: Request,

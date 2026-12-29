@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
-import { getSession } from "@/lib/auth";
-import { ROLE_PERMISSIONS } from "@/lib/permissions";
-import { storageProvider, processAndOptimizeImage, validateImageMagicBytes } from "@/lib/storage";
-import { PhotoCategory } from "@/types";
+import { prisma } from "@/backend/prisma";
+import { getSession } from "@/backend/auth";
+import { ROLE_PERMISSIONS } from "@/shared/permissions";
+import { storageProvider, processAndOptimizeImage, validateImageMagicBytes } from "@/backend/storage";
+import { PhotoCategory } from "@/shared/types";
 
 export async function GET(
   request: Request,
