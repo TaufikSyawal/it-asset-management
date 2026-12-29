@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { signIn, signUp, requestPasswordReset, setNewPassword } from "@/services/authService";
-import { getAuthLinkType } from "@/lib/supabase";
+import { getAuthLinkType } from "@/services/authService";
 import { UserSession } from "@/types";
 import { Shield, Lock, Mail, AlertCircle, ArrowRight, CheckCircle2, User, KeyRound, Clock, ArrowLeft } from "lucide-react";
 

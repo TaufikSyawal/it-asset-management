@@ -5,6 +5,8 @@ import * as XLSX from "xlsx";
 import { UserRole, CompanyDTO, AssetDTO } from "@/types";
 import { ROLE_PERMISSIONS } from "@/lib/permissions";
 import { BarChart3, Printer, Download, Coins, Building, Package, ShieldCheck, CheckCircle2 } from "lucide-react";
+import { EntityBadge } from "@/components/ui/EntityBadge";
+import { sanitizeExcelRows } from "@/lib/format";
 
 interface ReportsViewProps {
   stats: any;
@@ -56,7 +58,7 @@ export default function ReportsView({
           ]
         : []),
     ];
-    const wsSummary = XLSX.utils.json_to_sheet(summaryData);
+    const wsSummary = XLSX.utils.json_to_sheet(sanitizeExcelRows(summaryData));
     XLSX.utils.book_append_sheet(wb, wsSummary, "Executive Summary");
 
     // Sheet 2: Category Allocation
@@ -65,7 +67,7 @@ export default function ReportsView({
       "Asset Count": cat.count,
       "Allocation Percentage": `${cat.percentage}%`,
     }));
-    const wsCategory = XLSX.utils.json_to_sheet(categoryData);
+    const wsCategory = XLSX.utils.json_to_sheet(sanitizeExcelRows(categoryData));
     XLSX.utils.book_append_sheet(wb, wsCategory, "Category Breakdown");
 
     // Sheet 3: Entity Breakdown
@@ -74,7 +76,7 @@ export default function ReportsView({
       "Asset Count": comp.count,
       "Allocation Percentage": `${comp.percentage}%`,
     }));
-    const wsEntity = XLSX.utils.json_to_sheet(entityData);
+    const wsEntity = XLSX.utils.json_to_sheet(sanitizeExcelRows(entityData));
     XLSX.utils.book_append_sheet(wb, wsEntity, "Entity Breakdown");
 
     // Sheet 4: Full Assets List
@@ -98,7 +100,7 @@ export default function ReportsView({
           }
         : {}),
     }));
-    const wsAssets = XLSX.utils.json_to_sheet(assetListData);
+    const wsAssets = XLSX.utils.json_to_sheet(sanitizeExcelRows(assetListData));
     XLSX.utils.book_append_sheet(wb, wsAssets, "Inventory Detail");
 
     const dateStr = new Date().toISOString().split("T")[0];
@@ -200,7 +202,9 @@ export default function ReportsView({
 
               return (
                 <tr key={comp.code} className="hover:bg-slate-50/80">
-                  <td className="py-3 px-4 font-bold text-slate-900">{comp.code}</td>
+                  <td className="py-3 px-4">
+                    <EntityBadge code={comp.code} size="sm" showDot />
+                  </td>
                   <td className="py-3 px-4 font-mono font-bold text-slate-800">{comp.count}</td>
                   <td className="py-3 px-4 text-emerald-700 font-medium">{inUseCount}</td>
                   <td className="py-3 px-4 text-blue-700 font-medium">{availableCount}</td>

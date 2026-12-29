@@ -9,6 +9,7 @@ import {
 import { enqueueOfflineScan } from "./offlineSyncService";
 import { mapRowToAssetDTO } from "./assetService";
 import * as XLSX from "xlsx";
+import { sanitizeExcelRows } from "@/lib/format";
 
 function computeSessionStats(items: StockOpnameItemDTO[]): StockOpnameSessionStats {
   const totalExpected = items.filter((i) => !i.isUnexpected).length;
@@ -456,7 +457,7 @@ export async function exportStockOpnameToExcel(sessionId: string): Promise<void>
     Reconciled: item.reconciled ? "YES" : "NO",
   }));
 
-  const worksheet = XLSX.utils.json_to_sheet(rows);
+  const worksheet = XLSX.utils.json_to_sheet(sanitizeExcelRows(rows));
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, worksheet, "Stock Opname Audit");
 

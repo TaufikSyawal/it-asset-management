@@ -4,7 +4,12 @@ import React, { useState, useEffect } from "react";
 import { AssetDTO, CompanyDTO, EmployeeDTO, UserRole, AssetCategory, AssetStatus, PhysicalCondition, DepreciationMethod } from "@/types";
 import { ROLE_PERMISSIONS } from "@/lib/permissions";
 import { createAsset, updateAsset } from "@/services/assetService";
-import { X, Save, AlertCircle, Laptop, Cpu, ShieldAlert } from "lucide-react";
+import { X, Save, AlertCircle, ShieldAlert } from "lucide-react";
+import { Select } from "@/components/ui/Select";
+
+const INPUT_CLS =
+  "w-full h-9 px-3 bg-white border border-[#E5E5E5] rounded-md text-[13px] text-[#171717] placeholder:text-[#737373] focus:outline-none focus:border-[#881237] focus:ring-2 focus:ring-[#5B0017]/15 disabled:bg-[#F5F5F5] disabled:text-[#737373] transition-colors";
+const LABEL_CLS = "block text-xs font-medium text-[#525252] mb-1.5";
 
 interface AssetModalProps {
   isOpen: boolean;
@@ -146,58 +151,62 @@ export default function AssetModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-3xl overflow-hidden my-8 animate-in fade-in zoom-in-95 duration-150">
-        {/* Modal Header */}
-        <div className="px-6 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 bg-brand-100 rounded-lg text-brand-700">
-              <Laptop className="w-5 h-5" />
-            </div>
-            <div>
-              <h3 className="font-bold text-base text-slate-900">
-                {isEditing ? `Edit Asset: ${assetToEdit.assetTag}` : "Register New IT Asset"}
-              </h3>
-              <p className="text-xs text-slate-500">
-                PostgreSQL persistent record • Multi-entity operations
-              </p>
-            </div>
-          </div>
-          <button
-            onClick={onClose}
-            className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-200/60 transition-colors"
+    <div
+      className="fixed inset-0 z-50 overflow-y-auto bg-[#171717]/40 flex items-center justify-center p-6"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="asset-modal-title"
+    >
+      <div className="bg-white rounded-lg border border-[#E5E5E5] shadow-xl w-full max-w-[760px] max-h-[calc(100vh-48px)] flex flex-col overflow-hidden">
+        {/* Sticky Modal Header */}
+        <div className="px-6 py-4 bg-white border-b border-[#E5E5E5] flex items-center justify-between gap-3 shrink-0">
+          <h3
+            id="asset-modal-title"
+            className="text-[15px] leading-[22px] tracking-[-0.01em] font-semibold text-[#171717]"
           >
-            <X className="w-5 h-5" />
+            {isEditing ? `Edit asset — ${assetToEdit.assetTag}` : "Register new IT asset"}
+          </h3>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close modal"
+            className="inline-flex items-center justify-center w-8 h-8 rounded-md text-[#737373] hover:text-[#171717] hover:bg-[#F5F5F5] transition-colors"
+          >
+            <X className="w-[18px] h-[18px]" />
           </button>
         </div>
 
-        {/* Form Body */}
-        <form onSubmit={handleSubmit} className="p-6 space-y-6 max-h-[75vh] overflow-y-auto">
+        {/* Scrollable Form Body */}
+        <form
+          id="register-asset-form"
+          onSubmit={handleSubmit}
+          className="px-6 py-5 overflow-y-auto flex-1 flex flex-col gap-5"
+        >
           {error && (
-            <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 text-xs flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
+            <div className="p-3 bg-[#FFEDEB] border border-[#E51227]/30 rounded-md text-[#930012] text-xs flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 text-[#E51227]" />
               <span>{error}</span>
             </div>
           )}
 
           {!canEditHardware && canEditFinancials && (
-            <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-800 text-xs flex items-center gap-2">
-              <ShieldAlert className="w-4 h-4 shrink-0 text-emerald-600" />
+            <div className="p-3 bg-[#EBF9F4] border border-[#1BB17D]/30 rounded-md text-[#097350] text-xs flex items-center gap-2">
+              <ShieldAlert className="w-4 h-4 shrink-0 text-[#097350]" />
               <span>
-                <strong>Finance Role:</strong> Hardware specifications are locked. You are authorized to update asset financial acquisition costs and depreciation parameters.
+                <strong>Finance role:</strong> Hardware specifications are locked. You are
+                authorized to update asset acquisition costs and depreciation parameters.
               </span>
             </div>
           )}
 
-          {/* Section 1: Identification */}
-          <div>
-            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3 flex items-center gap-1.5">
-              <span>1. Asset Identification & Entity</span>
-            </h4>
+          {/* Section: Asset identification */}
+          <section className="flex flex-col gap-3">
+            <h4 className="text-sm font-semibold text-[#171717]">Asset identification</h4>
+
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Asset Tag *
+                <label className={LABEL_CLS}>
+                  Asset tag <span className="text-[#E51227]">*</span>
                 </label>
                 <input
                   type="text"
@@ -205,92 +214,90 @@ export default function AssetModal({
                   disabled={!canEditHardware}
                   value={formData.assetTag}
                   onChange={(e) => setFormData({ ...formData, assetTag: e.target.value })}
-                  placeholder="e.g. GMD-LPT-001"
-                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-mono font-medium focus:ring-2 focus:ring-brand-500 focus:outline-hidden disabled:bg-slate-100 disabled:text-slate-500"
+                  placeholder="GMD-LPT-001"
+                  className={`${INPUT_CLS} font-mono font-num tabular-nums`}
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Company Entity *
+                <label className={LABEL_CLS}>
+                  Company entity <span className="text-[#E51227]">*</span>
                 </label>
-                <select
+                <Select
                   required
                   disabled={!canEditHardware}
                   value={formData.companyId}
-                  onChange={(e) => setFormData({ ...formData, companyId: e.target.value })}
-                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-medium focus:ring-2 focus:ring-brand-500 focus:outline-hidden disabled:bg-slate-100 disabled:text-slate-500"
-                >
-                  {companies.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.code}
-                    </option>
-                  ))}
-                </select>
+                  onValueChange={(val) => setFormData({ ...formData, companyId: val })}
+                  aria-label="Company Entity"
+                  className="w-full"
+                  options={companies.map((c) => ({ value: c.id, label: c.code }))}
+                />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Category *
+                <label className={LABEL_CLS}>
+                  Category <span className="text-[#E51227]">*</span>
                 </label>
-                <select
+                <Select
                   required
                   disabled={!canEditHardware}
                   value={formData.category}
-                  onChange={(e) => setFormData({ ...formData, category: e.target.value as AssetCategory })}
-                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-medium focus:ring-2 focus:ring-brand-500 focus:outline-hidden disabled:bg-slate-100 disabled:text-slate-500"
-                >
-                  <option value="LAPTOP">Laptop</option>
-                  <option value="DESKTOP">Desktop</option>
-                  <option value="SERVER">Server</option>
-                  <option value="MONITOR">Monitor</option>
-                  <option value="PRINTER">Printer</option>
-                  <option value="NETWORK_EQUIPMENT">Network Equipment</option>
-                  <option value="ACCESSORY">Accessory</option>
-                  <option value="OTHER">Other</option>
-                </select>
+                  onValueChange={(val) =>
+                    setFormData({ ...formData, category: val as AssetCategory })
+                  }
+                  aria-label="Category"
+                  className="w-full"
+                  options={[
+                    { value: "LAPTOP", label: "Laptop" },
+                    { value: "DESKTOP", label: "Desktop" },
+                    { value: "SERVER", label: "Server" },
+                    { value: "MONITOR", label: "Monitor" },
+                    { value: "PRINTER", label: "Printer" },
+                    { value: "NETWORK_EQUIPMENT", label: "Network equipment" },
+                    { value: "ACCESSORY", label: "Accessory" },
+                    { value: "OTHER", label: "Other" },
+                  ]}
+                />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Laptop / Barcode
-                </label>
+                <label className={LABEL_CLS}>Barcode</label>
                 <input
                   type="text"
                   disabled={!canEditHardware}
                   value={formData.laptopCode}
                   onChange={(e) => setFormData({ ...formData, laptopCode: e.target.value })}
-                  placeholder="e.g. GMD-DEV-04"
-                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs focus:ring-2 focus:ring-brand-500 focus:outline-hidden disabled:bg-slate-100 disabled:text-slate-500"
-                />
-              </div>
-
-              <div className="sm:col-span-2 lg:col-span-4">
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Asset Name / Description *
-                </label>
-                <input
-                  type="text"
-                  required
-                  disabled={!canEditHardware}
-                  value={formData.assetName}
-                  onChange={(e) => setFormData({ ...formData, assetName: e.target.value })}
-                  placeholder="e.g. ThinkPad T14 Gen 4 / MacBook Pro 16 M3 Max"
-                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-medium focus:ring-2 focus:ring-brand-500 focus:outline-hidden disabled:bg-slate-100 disabled:text-slate-500"
+                  placeholder="GMD-DEV-04"
+                  className={`${INPUT_CLS} font-mono font-num tabular-nums`}
                 />
               </div>
             </div>
-          </div>
 
-          {/* Section 2: Hardware Specifications */}
-          <div>
-            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3 flex items-center gap-1.5">
-              <span>2. Hardware Specifications</span>
-            </h4>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <div>
+              <label className={LABEL_CLS}>
+                Asset name <span className="text-[#E51227]">*</span>
+              </label>
+              <input
+                type="text"
+                required
+                disabled={!canEditHardware}
+                value={formData.assetName}
+                onChange={(e) => setFormData({ ...formData, assetName: e.target.value })}
+                placeholder="ThinkPad T14 Gen 4"
+                className={INPUT_CLS}
+              />
+            </div>
+          </section>
+
+          <div className="border-t border-[#F0F0F0]" />
+
+          {/* Section: Hardware specifications */}
+          <section className="flex flex-col gap-3">
+            <h4 className="text-sm font-semibold text-[#171717]">Hardware specifications</h4>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Model / Machine Type *
+                <label className={LABEL_CLS}>
+                  Model <span className="text-[#E51227]">*</span>
                 </label>
                 <input
                   type="text"
@@ -298,14 +305,14 @@ export default function AssetModal({
                   disabled={!canEditHardware}
                   value={formData.model}
                   onChange={(e) => setFormData({ ...formData, model: e.target.value })}
-                  placeholder="e.g. 21AH001NUS / A2485"
-                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs focus:ring-2 focus:ring-brand-500 focus:outline-hidden disabled:bg-slate-100 disabled:text-slate-500"
+                  placeholder="21AH001NUS"
+                  className={`${INPUT_CLS} font-mono font-num tabular-nums`}
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  CPU / Processor *
+                <label className={LABEL_CLS}>
+                  Processor (CPU) <span className="text-[#E51227]">*</span>
                 </label>
                 <input
                   type="text"
@@ -313,14 +320,14 @@ export default function AssetModal({
                   disabled={!canEditHardware}
                   value={formData.cpu}
                   onChange={(e) => setFormData({ ...formData, cpu: e.target.value })}
-                  placeholder="e.g. Intel Core i7-1365U / M3 Pro"
-                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs focus:ring-2 focus:ring-brand-500 focus:outline-hidden disabled:bg-slate-100 disabled:text-slate-500"
+                  placeholder="Intel Core i7-1365U"
+                  className={INPUT_CLS}
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  RAM / Memory *
+                <label className={LABEL_CLS}>
+                  Memory (RAM) <span className="text-[#E51227]">*</span>
                 </label>
                 <input
                   type="text"
@@ -328,111 +335,113 @@ export default function AssetModal({
                   disabled={!canEditHardware}
                   value={formData.ram}
                   onChange={(e) => setFormData({ ...formData, ram: e.target.value })}
-                  placeholder="e.g. 32 GB DDR5"
-                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs focus:ring-2 focus:ring-brand-500 focus:outline-hidden disabled:bg-slate-100 disabled:text-slate-500"
+                  placeholder="32 GB DDR5"
+                  className={INPUT_CLS}
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Serial Number <span className="text-slate-400 font-normal">(Optional)</span>
-                </label>
+                <label className={LABEL_CLS}>Serial number</label>
                 <input
                   type="text"
                   disabled={!canEditHardware}
                   value={formData.serialNumber}
                   onChange={(e) => setFormData({ ...formData, serialNumber: e.target.value })}
-                  placeholder="Leave empty if unrecorded"
-                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-mono focus:ring-2 focus:ring-brand-500 focus:outline-hidden disabled:bg-slate-100 disabled:text-slate-500"
+                  placeholder="PF4X92K1"
+                  className={`${INPUT_CLS} font-mono font-num tabular-nums`}
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  MAC Address <span className="text-slate-400 font-normal">(Optional)</span>
-                </label>
+                <label className={LABEL_CLS}>MAC address</label>
                 <input
                   type="text"
                   disabled={!canEditHardware}
                   value={formData.macAddress}
                   onChange={(e) => setFormData({ ...formData, macAddress: e.target.value })}
-                  placeholder="e.g. 3C:52:82:11:45:90"
-                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-mono focus:ring-2 focus:ring-brand-500 focus:outline-hidden disabled:bg-slate-100 disabled:text-slate-500"
+                  placeholder="3C:52:82:11:45:90"
+                  className={`${INPUT_CLS} font-mono font-num tabular-nums`}
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Physical Condition
-                </label>
-                <select
+                <label className={LABEL_CLS}>Physical condition</label>
+                <Select
                   disabled={!canEditHardware}
                   value={formData.physicalCondition}
-                  onChange={(e) => setFormData({ ...formData, physicalCondition: e.target.value as PhysicalCondition })}
-                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-medium focus:ring-2 focus:ring-brand-500 focus:outline-hidden disabled:bg-slate-100 disabled:text-slate-500"
-                >
-                  <option value="EXCELLENT">Excellent (Like New)</option>
-                  <option value="GOOD">Good (Normal Wear)</option>
-                  <option value="FAIR">Fair (Minor Issues)</option>
-                  <option value="POOR">Poor (Needs Attention)</option>
-                  <option value="DAMAGED">Damaged / Non-functional</option>
-                </select>
+                  onValueChange={(val) =>
+                    setFormData({ ...formData, physicalCondition: val as PhysicalCondition })
+                  }
+                  aria-label="Physical Condition"
+                  className="w-full"
+                  options={[
+                    { value: "EXCELLENT", label: "Excellent" },
+                    { value: "GOOD", label: "Good" },
+                    { value: "FAIR", label: "Fair" },
+                    { value: "POOR", label: "Poor" },
+                    { value: "DAMAGED", label: "Damaged" },
+                  ]}
+                />
               </div>
             </div>
-          </div>
+          </section>
 
-          {/* Section 3: Status, Location & Assignment */}
-          <div>
-            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3 flex items-center gap-1.5">
-              <span>3. Status & Employee Assignment</span>
-            </h4>
+          <div className="border-t border-[#F0F0F0]" />
+
+          {/* Section: Status & assignment */}
+          <section className="flex flex-col gap-3">
+            <h4 className="text-sm font-semibold text-[#171717]">Status &amp; assignment</h4>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Operational Status
-                </label>
-                <select
+                <label className={LABEL_CLS}>Operational status</label>
+                <Select
                   disabled={!canEditHardware}
                   value={formData.status}
-                  onChange={(e) => setFormData({ ...formData, status: e.target.value as AssetStatus })}
-                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-medium focus:ring-2 focus:ring-brand-500 focus:outline-hidden disabled:bg-slate-100 disabled:text-slate-500"
-                >
-                  <option value="AVAILABLE">Available (In Storage)</option>
-                  <option value="IN_USE">In Use (Assigned)</option>
-                  <option value="MAINTENANCE">Maintenance / Repair</option>
-                  <option value="DISPOSED">Disposed</option>
-                </select>
+                  onValueChange={(val) => setFormData({ ...formData, status: val as AssetStatus })}
+                  aria-label="Operational Status"
+                  className="w-full"
+                  options={[
+                    { value: "AVAILABLE", label: "Available" },
+                    { value: "IN_USE", label: "In use" },
+                    { value: "MAINTENANCE", label: "Maintenance" },
+                    { value: "DISPOSED", label: "Disposed" },
+                  ]}
+                />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Assigned Employee
-                </label>
-                <select
+                <label className={LABEL_CLS}>Assigned employee</label>
+                <Select
                   disabled={!canEditHardware}
                   value={formData.assignedEmployeeId}
-                  onChange={(e) => {
-                    const empId = e.target.value;
+                  onValueChange={(empId) => {
                     setFormData({
                       ...formData,
                       assignedEmployeeId: empId,
-                      status: empId ? "IN_USE" : formData.status === "IN_USE" ? "AVAILABLE" : formData.status,
+                      status: empId
+                        ? "IN_USE"
+                        : formData.status === "IN_USE"
+                        ? "AVAILABLE"
+                        : formData.status,
                     });
                   }}
-                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-medium focus:ring-2 focus:ring-brand-500 focus:outline-hidden disabled:bg-slate-100 disabled:text-slate-500"
-                >
-                  <option value="">— Unassigned (Available in Pool) —</option>
-                  {employees.filter((e) => e.status !== "INACTIVE" || e.id === formData.assignedEmployeeId).map((emp) => (
-                    <option key={emp.id} value={emp.id}>
-                      {emp.name} ({emp.employeeId} - {emp.company?.code || "Entity"})
-                    </option>
-                  ))}
-                </select>
+                  aria-label="Assigned Employee"
+                  className="w-full"
+                  options={[
+                    { value: "", label: "Unassigned (storage pool)" },
+                    ...employees
+                      .filter((e) => e.status !== "INACTIVE" || e.id === formData.assignedEmployeeId)
+                      .map((emp) => ({
+                        value: emp.id,
+                        label: `${emp.name} (${emp.employeeId} - ${emp.company?.code || "Entity"})`,
+                      })),
+                  ]}
+                />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Location / Room *
+                <label className={LABEL_CLS}>
+                  Location <span className="text-[#E51227]">*</span>
                 </label>
                 <input
                   type="text"
@@ -440,137 +449,144 @@ export default function AssetModal({
                   disabled={!canEditHardware}
                   value={formData.location}
                   onChange={(e) => setFormData({ ...formData, location: e.target.value })}
-                  placeholder="e.g. HQ Floor 3 - Software Lab"
-                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs focus:ring-2 focus:ring-brand-500 focus:outline-hidden disabled:bg-slate-100 disabled:text-slate-500"
+                  placeholder="HQ Floor 3 - Software Lab"
+                  className={INPUT_CLS}
                 />
               </div>
             </div>
-          </div>
+          </section>
 
-          {/* Section 4: Machine Account Identifiers (Zero Passwords) */}
-          <div>
-            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3 flex items-center justify-between">
-              <span>4. System Accounts (Non-sensitive Identifiers)</span>
-              <span className="text-[10px] text-amber-600 font-semibold flex items-center gap-1">
-                <ShieldAlert className="w-3 h-3" /> No device passwords stored
-              </span>
-            </h4>
+          <div className="border-t border-[#F0F0F0]" />
+
+          {/* Section: System identifiers */}
+          <section className="flex flex-col gap-3">
+            <div className="flex items-center justify-between gap-3">
+              <h4 className="text-sm font-semibold text-[#171717]">System identifiers</h4>
+              <span className="text-[13px] text-[#737373]">No device passwords stored</span>
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Laptop Account / Hostname
-                </label>
+                <label className={LABEL_CLS}>Hostname / device account</label>
                 <input
                   type="text"
                   disabled={!canEditHardware}
                   value={formData.laptopAccount}
                   onChange={(e) => setFormData({ ...formData, laptopAccount: e.target.value })}
-                  placeholder="e.g. LOCAL-ADMIN / GMD-WKS-02"
-                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs focus:ring-2 focus:ring-brand-500 focus:outline-hidden disabled:bg-slate-100 disabled:text-slate-500"
+                  placeholder="GMD-WKS-02"
+                  className={`${INPUT_CLS} font-mono font-num tabular-nums`}
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Assigned User Login / Domain Username
-                </label>
+                <label className={LABEL_CLS}>Domain username</label>
                 <input
                   type="text"
                   disabled={!canEditHardware}
                   value={formData.username}
                   onChange={(e) => setFormData({ ...formData, username: e.target.value })}
-                  placeholder="e.g. sarah.wijaya"
-                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs focus:ring-2 focus:ring-brand-500 focus:outline-hidden disabled:bg-slate-100 disabled:text-slate-500"
+                  placeholder="sarah.wijaya"
+                  className={INPUT_CLS}
                 />
               </div>
             </div>
-          </div>
+          </section>
 
-          {/* Section 5: Financial Data (Restricted to Finance & Super Admin) */}
+          {/* Section: Valuation & depreciation */}
           {permissions.canViewFinancials && (
-            <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 mb-3 flex items-center justify-between">
-                <span>5. Asset Finance & Depreciation Schema</span>
-                <span className="text-[10px] bg-indigo-100 text-indigo-700 px-2 py-0.5 rounded font-semibold">
-                  Restricted to Finance
+            <section className="bg-[#F5F5F5] border border-[#E5E5E5] rounded-lg p-4 flex flex-col gap-3">
+              <div className="flex items-center justify-between gap-3">
+                <h4 className="text-sm font-semibold text-[#171717]">
+                  Valuation &amp; depreciation
+                </h4>
+                <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-white border border-[#E5E5E5] text-xs font-medium text-[#525252]">
+                  Finance only
                 </span>
-              </h4>
+              </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Purchase Date
-                  </label>
+                  <label className={LABEL_CLS}>Purchase date</label>
                   <input
                     type="date"
+                    disabled={!canEditFinancials}
                     value={formData.purchaseDate}
                     onChange={(e) => setFormData({ ...formData, purchaseDate: e.target.value })}
-                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs focus:ring-2 focus:ring-brand-500 focus:outline-hidden"
+                    className={`${INPUT_CLS} font-mono font-num tabular-nums`}
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Purchase Cost (IDR)
-                  </label>
-                  <input
-                    type="number"
-                    value={formData.purchaseCost}
-                    onChange={(e) => setFormData({ ...formData, purchaseCost: e.target.value })}
-                    placeholder="e.g. 24500000"
-                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-mono focus:ring-2 focus:ring-brand-500 focus:outline-hidden"
-                  />
+                  <label className={LABEL_CLS}>Purchase cost (IDR)</label>
+                  <div className="relative flex items-center">
+                    <span className="absolute left-3 font-mono font-num text-[13px] text-[#737373] pointer-events-none">
+                      Rp
+                    </span>
+                    <input
+                      type="number"
+                      disabled={!canEditFinancials}
+                      value={formData.purchaseCost}
+                      onChange={(e) => setFormData({ ...formData, purchaseCost: e.target.value })}
+                      placeholder="24500000"
+                      className={`${INPUT_CLS} pl-9 font-mono font-num tabular-nums`}
+                    />
+                  </div>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Useful Life (Months)
-                  </label>
+                  <label className={LABEL_CLS}>Useful life (months)</label>
                   <input
                     type="number"
+                    min="1"
+                    disabled={!canEditFinancials}
                     value={formData.usefulLifeMonths}
-                    onChange={(e) => setFormData({ ...formData, usefulLifeMonths: e.target.value })}
-                    placeholder="e.g. 36 or 48"
-                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs focus:ring-2 focus:ring-brand-500 focus:outline-hidden"
+                    onChange={(e) =>
+                      setFormData({ ...formData, usefulLifeMonths: e.target.value })
+                    }
+                    placeholder="36"
+                    className={`${INPUT_CLS} font-mono font-num tabular-nums`}
                   />
                 </div>
               </div>
-            </div>
+            </section>
           )}
 
-          {/* Section 6: Notes */}
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
-              Asset Notes / Remarks
-            </label>
+          {/* Section: Notes */}
+          <section className="flex flex-col gap-1.5">
+            <label className="text-sm font-semibold text-[#171717]">Notes</label>
             <textarea
               rows={2}
               value={formData.notes}
               onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
-              placeholder="e.g. Dual-monitor dock included; charger replacement provided."
-              className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs focus:ring-2 focus:ring-brand-500 focus:outline-hidden"
+              placeholder="Optional remarks or included accessories"
+              className="w-full px-3 py-2 bg-white border border-[#E5E5E5] rounded-md text-[13px] text-[#171717] placeholder:text-[#737373] focus:outline-none focus:border-[#881237] focus:ring-2 focus:ring-[#5B0017]/15 transition-colors resize-none"
             />
-          </div>
+          </section>
+        </form>
 
-          {/* Footer Buttons */}
-          <div className="pt-4 border-t border-slate-200 flex items-center justify-end gap-2">
+        {/* Sticky Modal Footer */}
+        <div className="px-6 py-4 bg-white border-t border-[#E5E5E5] flex items-center justify-between gap-3 shrink-0">
+          <span className="text-[13px] text-[#737373]">
+            <span className="text-[#E51227]">*</span> Required fields
+          </span>
+          <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={onClose}
               disabled={loading}
-              className="px-4 py-2 text-xs font-semibold text-slate-600 hover:text-slate-900 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors"
+              className="h-9 px-4 text-[13px] font-medium text-[#171717] bg-white border border-[#E5E5E5] hover:bg-[#F5F5F5] rounded-md transition-colors"
             >
               Cancel
             </button>
             <button
               type="submit"
+              form="register-asset-form"
               disabled={loading}
-              className="px-4 py-2 text-xs font-semibold text-white bg-brand-600 hover:bg-brand-700 rounded-lg shadow-sm shadow-brand-200 flex items-center gap-1.5 transition-all disabled:opacity-50"
+              className="h-9 px-4 text-[13px] font-medium text-white bg-[#5B0017] hover:bg-[#881237] rounded-md inline-flex items-center gap-1.5 transition-colors disabled:opacity-50"
             >
               <Save className="w-3.5 h-3.5" />
-              {loading ? "Saving to PostgreSQL..." : isEditing ? "Save Changes" : "Register Asset"}
+              {loading ? "Saving..." : isEditing ? "Save changes" : "Register asset"}
             </button>
           </div>
-        </form>
+        </div>
       </div>
     </div>
   );

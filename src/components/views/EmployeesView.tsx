@@ -3,6 +3,8 @@
 import React, { useState } from "react";
 import { EmployeeDTO, AssetDTO, CompanyDTO, UserRole } from "@/types";
 import { Users, Building, Laptop, Mail, Search, Plus, UserCheck, X, AlertCircle, Pencil, UserX, RotateCcw } from "lucide-react";
+import { Select } from "@/components/ui/Select";
+import { EntityBadge } from "@/components/ui/EntityBadge";
 import { ROLE_PERMISSIONS } from "@/lib/permissions";
 import { createEmployee, updateEmployee } from "@/services/employeeService";
 
@@ -140,18 +142,17 @@ export default function EmployeesView({
 
         <div className="flex flex-wrap items-center gap-2">
           {/* Company filter */}
-          <select
+          <Select
+            size="compact"
             value={companyFilter}
-            onChange={(e) => setCompanyFilter(e.target.value)}
-            className="px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 focus:outline-hidden focus:ring-2 focus:ring-brand-500 shadow-2xs cursor-pointer"
-          >
-            <option value="ALL">All Entities</option>
-            {companies.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.code}
-              </option>
-            ))}
-          </select>
+            onValueChange={setCompanyFilter}
+            aria-label="Filter by company entity"
+            className="min-w-[120px]"
+            options={[
+              { value: "ALL", label: "All Entities" },
+              ...companies.map((c) => ({ value: c.id, label: c.code })),
+            ]}
+          />
 
           {/* Search */}
           <div className="relative w-44 sm:w-60">
@@ -216,9 +217,7 @@ export default function EmployeesView({
                       <span className="font-bold text-sm text-slate-900 block">{emp.name}</span>
                       <span className="text-[11px] font-mono text-slate-500">{emp.employeeId}</span>
                     </div>
-                    <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-slate-100 text-slate-800 border border-slate-200">
-                      {emp.company?.code || "-"}
-                    </span>
+                    <EntityBadge code={emp.company?.code} size="sm" />
                   </div>
 
                   <div className="mt-3 space-y-1 text-xs text-slate-600">
@@ -361,17 +360,14 @@ export default function EmployeesView({
 
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Company Entity *</label>
-                <select
+                <Select
+                  size="compact"
                   value={newCompanyId}
-                  onChange={(e) => setNewCompanyId(e.target.value)}
-                  className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-medium focus:ring-2 focus:ring-brand-500 focus:outline-hidden"
-                >
-                  {companies.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.code}
-                    </option>
-                  ))}
-                </select>
+                  onValueChange={setNewCompanyId}
+                  aria-label="Company Entity"
+                  className="w-full"
+                  options={companies.map((c) => ({ value: c.id, label: c.code }))}
+                />
               </div>
 
               <div>

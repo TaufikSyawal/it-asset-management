@@ -3,7 +3,9 @@
 import React from "react";
 import { UserRole, CompanyDTO, UserSession } from "@/types";
 import RoleSelector from "./RoleSelector";
-import { Plus, Upload, Menu, Building2, Search, User, Shield } from "lucide-react";
+import { Menu } from "lucide-react";
+import { Icon } from "@/components/ui/Icon";
+import { getEntityColor } from "@/components/ui/EntityBadge";
 import { ROLE_PERMISSIONS, NavView } from "@/lib/permissions";
 
 interface TopNavProps {
@@ -135,56 +137,55 @@ export default function TopNav({
       );
 
   return (
-    <header className="bg-white border-b border-slate-200 sticky top-0 z-20 shadow-xs">
-      <div className="px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between h-16 gap-4">
+    <header className="bg-white border-b border-[#E5E5E5] sticky top-0 z-20">
+      <div className="px-4 xl:px-6">
+        <div className="flex items-center justify-between h-14 gap-2 xl:gap-4">
           {/* Left: Mobile Menu & Page Title */}
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 min-w-0">
             <button
               onClick={onToggleMobileSidebar}
-              className="lg:hidden p-2 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors"
+              aria-label="Open navigation menu"
+              className="lg:hidden p-2 rounded-md text-[#737373] hover:text-[#171717] hover:bg-[#F5F5F5] transition-colors duration-150"
             >
-              <Menu className="w-5 h-5" />
+              <Menu className="w-4 h-4" strokeWidth={1.75} />
             </button>
-            <div>
-              <h1 className="font-bold text-base text-slate-900 tracking-tight leading-none">
-                {pageMeta.title}
-              </h1>
-              <p className="text-[11px] text-slate-500 hidden sm:block mt-1 font-medium">
-                {pageMeta.subtitle}
-              </p>
-            </div>
+            <h1 className="font-semibold text-[15px] xl:text-[18px] leading-6 text-[#171717] tracking-[-0.01em] truncate">
+              {pageMeta.title}
+            </h1>
           </div>
 
           {/* Center: Global Company Filter Switcher (Hidden for employees or non-company-scoped users) */}
           {!isEmployee && visibleCompanies.length > 0 && (
-            <div className="hidden md:flex items-center bg-slate-100/80 p-1 rounded-xl border border-slate-200">
+            <div className="hidden md:flex items-center bg-[#F5F5F5] p-0.5 rounded-lg border border-[#E5E5E5] gap-0.5 shrink-0">
               {hasAllCompanies && (
                 <button
                   onClick={() => onCompanyChange("ALL")}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                  className={`h-7 px-2.5 rounded-md text-xs font-medium transition-colors duration-150 whitespace-nowrap ${
                     selectedCompanyId === "ALL"
-                      ? "bg-white text-slate-900 shadow-xs"
-                      : "text-slate-600 hover:text-slate-900"
+                      ? "bg-white text-[#5B0017] border border-[#E5E5E5]"
+                      : "text-[#525252] border border-transparent hover:text-[#171717]"
                   }`}
                 >
-                  All Entities
+                  All entities
                 </button>
               )}
               {visibleCompanies.map((comp) => (
                 <button
                   key={comp.id}
                   onClick={() => onCompanyChange(comp.id)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 ${
+                  className={`h-7 px-2 rounded-md text-xs font-medium transition-colors duration-150 flex items-center gap-1.5 whitespace-nowrap ${
                     selectedCompanyId === comp.id
-                      ? "bg-white text-slate-900 shadow-xs"
-                      : "text-slate-600 hover:text-slate-900"
+                      ? "bg-white text-[#5B0017] border border-[#E5E5E5]"
+                      : "text-[#525252] border border-transparent hover:text-[#171717]"
                   }`}
                 >
-                  <span className="w-1.5 h-1.5 rounded-full bg-brand-500" />
+                  <span
+                    className="w-2 h-2 rounded-full shrink-0 border border-black/10"
+                    style={{ backgroundColor: getEntityColor(comp.code).dot }}
+                  />
                   <span>{comp.code}</span>
                   {comp._count?.assets !== undefined && (
-                    <span className="text-[10px] bg-slate-200/80 text-slate-700 font-bold px-1.5 py-0.2 rounded-full">
+                    <span className="font-mono tabular-nums text-[11px] text-[#737373]">
                       {comp._count.assets}
                     </span>
                   )}
@@ -194,7 +195,7 @@ export default function TopNav({
           )}
 
           {/* Right: Role Switcher & Action Buttons */}
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 xl:gap-2 shrink-0">
             <RoleSelector
               currentRole={currentRole}
               onRoleChange={onRoleChange}
@@ -206,10 +207,10 @@ export default function TopNav({
             {permissions.canImportAssets && (
               <button
                 onClick={onOpenImport}
-                className="hidden xl:inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg shadow-2xs transition-colors"
+                className="hidden xl:inline-flex items-center gap-1.5 h-8 px-2.5 text-[13px] font-medium text-[#171717] bg-white border border-[#E5E5E5] hover:bg-[#F5F5F5] rounded-md transition-colors duration-150"
                 title="Batch import inventory from Excel"
               >
-                <Upload className="w-3.5 h-3.5 text-slate-500" />
+                <Icon name="upload" size="compact" decorative className="text-[#737373]" />
                 <span>Import Excel</span>
               </button>
             )}
@@ -217,10 +218,10 @@ export default function TopNav({
             {permissions.canCreateAssets && (
               <button
                 onClick={onAddAsset}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-brand-600 hover:bg-brand-700 active:bg-brand-800 rounded-lg shadow-sm shadow-brand-200 transition-all shrink-0"
+                className="inline-flex items-center gap-1.5 h-8 px-3 text-[13px] font-medium text-white bg-[#5B0017] hover:bg-[#881237] active:scale-[0.98] rounded-md transition-colors duration-150 shrink-0"
               >
-                <Plus className="w-4 h-4 stroke-[2.5]" />
-                <span className="hidden sm:inline">Add Asset</span>
+                <Icon name="plus" size="compact" decorative />
+                <span className="hidden sm:inline">Add asset</span>
               </button>
             )}
           </div>

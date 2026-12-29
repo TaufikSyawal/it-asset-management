@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { getSession } from "@/lib/auth";
 import { ROLE_PERMISSIONS } from "@/lib/permissions";
 import * as XLSX from "xlsx";
+import { sanitizeExcelCell } from "@/lib/format";
 
 export async function GET(
   request: Request,
@@ -153,11 +154,13 @@ export async function GET(
 
     const wb = XLSX.utils.book_new();
 
-    const wsSummary = XLSX.utils.aoa_to_sheet(summaryData);
+    const sanitizeAoA = (data: any[][]) => data.map((r) => r.map(sanitizeExcelCell));
+
+    const wsSummary = XLSX.utils.aoa_to_sheet(sanitizeAoA(summaryData));
     wsSummary["!cols"] = [{ wch: 35 }, { wch: 25 }, { wch: 25 }];
     XLSX.utils.book_append_sheet(wb, wsSummary, "Audit Summary");
 
-    const wsMatrix = XLSX.utils.aoa_to_sheet([matrixHeader, ...matrixRows]);
+    const wsMatrix = XLSX.utils.aoa_to_sheet(sanitizeAoA([matrixHeader, ...matrixRows]));
     wsMatrix["!cols"] = [
       { wch: 16 }, { wch: 26 }, { wch: 10 }, { wch: 14 }, { wch: 18 },
       { wch: 20 }, { wch: 20 }, { wch: 20 }, { wch: 15 }, { wch: 25 },
@@ -166,7 +169,7 @@ export async function GET(
     ];
     XLSX.utils.book_append_sheet(wb, wsMatrix, "Reconciliation Matrix");
 
-    const wsDiscrepancies = XLSX.utils.aoa_to_sheet([matrixHeader, ...discrepanciesRows]);
+    const wsDiscrepancies = XLSX.utils.aoa_to_sheet(sanitizeAoA([matrixHeader, ...discrepanciesRows]));
     wsDiscrepancies["!cols"] = wsMatrix["!cols"];
     XLSX.utils.book_append_sheet(wb, wsDiscrepancies, "Audit Discrepancies");
 

@@ -3,24 +3,27 @@
 import React from "react";
 import { UserRole, AssetDTO } from "@/types";
 import { ROLE_PERMISSIONS } from "@/lib/permissions";
+import { UserCheck, CornerDownLeft, QrCode } from "lucide-react";
+import { Icon } from "@/components/ui/Icon";
 import {
-  Cpu,
-  UserCheck,
-  ArrowRightLeft,
-  CornerDownLeft,
-  Plus,
-  Upload,
-  QrCode,
-  Wrench,
-  AlertTriangle,
-  Clock,
-  Laptop,
-  CheckCircle2,
-  Box,
-  FileText,
-  User,
-  ArrowRight,
-} from "lucide-react";
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  Cell,
+  LabelList,
+} from "recharts";
+import { OverviewSkeleton } from "@/components/ui/Skeleton";
+import { EntityBadge } from "@/components/ui/EntityBadge";
+import {
+  CHART_COLORS,
+  CONDITION_COLORS,
+  ChartTooltip,
+  normalizeConditionMap,
+} from "@/components/charts/ChartPrimitives";
 
 interface ITOperationsOverviewProps {
   stats: any;
@@ -41,12 +44,17 @@ interface ITOperationsOverviewProps {
   onViewAssetDetails: (assetId: string) => void;
 }
 
+const ACTION_BADGE_STYLES: Record<string, string> = {
+  ASSIGN: "bg-[#EEF2FC] text-[#3C61BE]",
+  TRANSFER: "bg-[#F5E9EC] text-[#5A0A1B]",
+  RETURN: "bg-[#EBF9F4] text-[#097350]",
+  REPLACEMENT: "bg-[#FEF3C7] text-[#92400E]",
+};
+
 export default function ITOperationsOverview({
   stats,
   loading = false,
   currentRole,
-  selectedCompanyName,
-  onAddAsset,
   onOpenImport,
   onAssignAsset,
   onNavigateToInventory,
@@ -56,21 +64,19 @@ export default function ITOperationsOverview({
 }: ITOperationsOverviewProps) {
   const permissions = ROLE_PERMISSIONS[currentRole];
 
-  if (loading && !stats) {
-    return (
-      <div className="py-16 text-center text-slate-400 animate-in fade-in duration-150">
-        <div className="inline-block animate-spin rounded-full h-8 w-8 border-2 border-brand-500 border-t-transparent" />
-        <p className="mt-3 text-xs font-medium">Loading operational metrics...</p>
-      </div>
-    );
+  if (loading) {
+    return <OverviewSkeleton />;
   }
 
   const safeStats = stats || {
     inUse: 0,
     available: 0,
     maintenance: 0,
+    missing: 0,
     missingSerials: 0,
     duplicateTags: 0,
+    requiringAttention: 0,
+    byCondition: {},
     recentAssignments: [],
   };
 
@@ -79,8 +85,6 @@ export default function ITOperationsOverview({
     return new Date(dateStr).toLocaleDateString("id-ID", {
       month: "short",
       day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
     });
   };
 
@@ -88,355 +92,486 @@ export default function ITOperationsOverview({
   const assignmentsCount = recentList.filter((a) => a.actionType === "ASSIGN").length;
   const transfersCount = recentList.filter((a) => a.actionType === "TRANSFER").length;
   const returnsCount = recentList.filter((a) => a.actionType === "RETURN").length;
+  const replacementsCount = recentList.filter((a) => a.actionType === "REPLACEMENT").length;
+
+  const conditionMap = normalizeConditionMap(safeStats.byCondition);
+  const poorOrDamaged = (conditionMap.POOR || 0) + (conditionMap.DAMAGED || 0);
+
+  const conditionChartData = [
+    { label: "Excellent", count: conditionMap.EXCELLENT || 0, color: CONDITION_COLORS.EXCELLENT },
+    { label: "Good", count: conditionMap.GOOD || 0, color: CONDITION_COLORS.GOOD },
+    { label: "Fair", count: conditionMap.FAIR || 0, color: CONDITION_COLORS.FAIR },
+    { label: "Poor", count: conditionMap.POOR || 0, color: CONDITION_COLORS.POOR },
+    { label: "Damaged", count: conditionMap.DAMAGED || 0, color: CONDITION_COLORS.DAMAGED },
+  ];
+
+  const handoverMixData = [
+    { label: "Assign", count: assignmentsCount, color: CHART_COLORS.blue },
+    { label: "Transfer", count: transfersCount, color: CHART_COLORS.burgundy },
+    { label: "Return", count: returnsCount, color: CHART_COLORS.forest },
+    { label: "Replacement", count: replacementsCount, color: CHART_COLORS.amber },
+  ];
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-150">
-      {/* 1. Quick Actions Bar */}
-      <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-2xs space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="text-xs font-bold uppercase tracking-wider text-slate-800 flex items-center gap-2">
-            <Cpu className="w-4 h-4 text-brand-600" />
-            <span>IT Operational Quick Actions</span>
-          </h2>
-          <span className="text-[11px] text-slate-400 font-medium">{selectedCompanyName}</span>
-        </div>
-
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
-          {permissions.canCreateAssets && (
-            <button
-              onClick={onAddAsset}
-              className="p-3 bg-brand-50 hover:bg-brand-100 text-brand-800 border border-brand-200 rounded-xl text-xs font-semibold flex flex-col items-center justify-center gap-1.5 transition-all group"
-            >
-              <div className="p-1.5 bg-brand-600 text-white rounded-lg group-hover:scale-105 transition-transform">
-                <Plus className="w-4 h-4" />
-              </div>
-              <span>Add New Asset</span>
-            </button>
-          )}
-
+    <div className="flex flex-col gap-5">
+      {/* 1. Quiet Workflow Toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
           {permissions.canAssignAssets && (
             <button
+              type="button"
               onClick={() => onAssignAsset("ASSIGN")}
-              className="p-3 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-xl text-xs font-semibold flex flex-col items-center justify-center gap-1.5 transition-all group"
+              className="h-8 px-3 bg-white border border-[#E5E5E5] hover:bg-[#F5F5F5] text-[#171717] rounded-md text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors duration-150"
             >
-              <div className="p-1.5 bg-emerald-600 text-white rounded-lg group-hover:scale-105 transition-transform">
-                <UserCheck className="w-4 h-4" />
-              </div>
-              <span>Assign Asset</span>
+              <UserCheck className="w-4 h-4 text-[#525252]" strokeWidth={1.75} />
+              <span>Assign device</span>
             </button>
           )}
 
           {permissions.canAssignAssets && (
             <button
+              type="button"
               onClick={() => onAssignAsset("TRANSFER")}
-              className="p-3 bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 rounded-xl text-xs font-semibold flex flex-col items-center justify-center gap-1.5 transition-all group"
+              className="h-8 px-3 bg-white border border-[#E5E5E5] hover:bg-[#F5F5F5] text-[#171717] rounded-md text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors duration-150"
             >
-              <div className="p-1.5 bg-blue-600 text-white rounded-lg group-hover:scale-105 transition-transform">
-                <ArrowRightLeft className="w-4 h-4" />
-              </div>
-              <span>Transfer User</span>
+              <Icon name="arrow-left-right" size="md" decorative className="text-[#525252]" />
+              <span>Transfer custody</span>
             </button>
           )}
 
           {permissions.canAssignAssets && (
             <button
+              type="button"
               onClick={() => onAssignAsset("RETURN")}
-              className="p-3 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-xl text-xs font-semibold flex flex-col items-center justify-center gap-1.5 transition-all group"
+              className="h-8 px-3 bg-white border border-[#E5E5E5] hover:bg-[#F5F5F5] text-[#171717] rounded-md text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors duration-150"
             >
-              <div className="p-1.5 bg-amber-600 text-white rounded-lg group-hover:scale-105 transition-transform">
-                <CornerDownLeft className="w-4 h-4" />
-              </div>
-              <span>Return to Storage</span>
+              <CornerDownLeft className="w-4 h-4 text-[#525252]" strokeWidth={1.75} />
+              <span>Return to pool</span>
             </button>
           )}
 
           {permissions.canImportAssets && (
             <button
+              type="button"
               onClick={onOpenImport}
-              className="p-3 bg-slate-50 hover:bg-slate-100 text-slate-800 border border-slate-200 rounded-xl text-xs font-semibold flex flex-col items-center justify-center gap-1.5 transition-all group"
+              className="xl:hidden h-8 px-3 bg-white border border-[#E5E5E5] hover:bg-[#F5F5F5] text-[#171717] rounded-md text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors duration-150"
             >
-              <div className="p-1.5 bg-slate-700 text-white rounded-lg group-hover:scale-105 transition-transform">
-                <Upload className="w-4 h-4" />
-              </div>
-              <span>Batch Excel</span>
+              <Icon name="upload" size="md" decorative className="text-[#525252]" />
+              <span>Import Excel</span>
             </button>
           )}
 
-          <button
-            onClick={onNavigateToStockOpname}
-            className="p-3 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 rounded-xl text-xs font-semibold flex flex-col items-center justify-center gap-1.5 transition-all group relative"
-          >
-            <div className="p-1.5 bg-indigo-600 text-white rounded-lg group-hover:scale-105 transition-transform">
-              <QrCode className="w-4 h-4" />
-            </div>
-            <span>Stock Opname</span>
-            <span className="absolute -top-1.5 -right-1.5 bg-emerald-600 text-white text-[9px] font-bold px-1.5 py-0.2 rounded-full uppercase">
-              Phase 2
-            </span>
-          </button>
+          {permissions.canManageStockOpname && (
+            <button
+              type="button"
+              onClick={onNavigateToStockOpname}
+              className="h-8 px-3 bg-white border border-[#E5E5E5] hover:bg-[#F5F5F5] text-[#171717] rounded-md text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors duration-150"
+            >
+              <QrCode className="w-4 h-4 text-[#525252]" strokeWidth={1.75} />
+              <span>Start stock opname</span>
+            </button>
+          )}
         </div>
       </div>
 
-      {/* 2. Operations Workload & Status Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
-        {/* Assigned */}
-        <div
-          onClick={() => onNavigateToInventory({ status: "IN_USE" })}
-          className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs hover:border-emerald-300 transition-all cursor-pointer"
-        >
-          <div className="flex items-center justify-between text-slate-500">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-800">
-              Assigned
-            </span>
-            <span className="p-1 bg-emerald-50 rounded text-emerald-700">
-              <UserCheck className="w-3.5 h-3.5" />
-            </span>
-          </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-slate-900">{safeStats.inUse}</span>
-            <span className="text-xs text-emerald-600 font-medium">In Custody</span>
-          </div>
-        </div>
-
-        {/* Ready to Deploy (Storage Pool) */}
-        <div
+      {/* 2. Unified 5-Tile KPI Strip */}
+      <dl className="bg-white rounded-lg border border-[#E5E5E5] grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 divide-y sm:divide-y-0 sm:divide-x divide-[#F0F0F0] overflow-hidden">
+        <button
+          type="button"
           onClick={() => onNavigateToInventory({ status: "AVAILABLE" })}
-          className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs hover:border-blue-300 transition-all cursor-pointer"
+          className="p-5 text-left hover:bg-[#F5F5F5] transition-colors duration-150 flex flex-col gap-2"
         >
-          <div className="flex items-center justify-between text-slate-500">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-blue-800">
-              Storage Pool
-            </span>
-            <span className="p-1 bg-blue-50 rounded text-blue-700">
-              <Box className="w-3.5 h-3.5" />
-            </span>
-          </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-slate-900">{safeStats.available}</span>
-            <span className="text-xs text-blue-600 font-medium">Ready</span>
-          </div>
-        </div>
+          <dt className="text-sm leading-5 tracking-[-0.01em] font-semibold text-[#171717]">Ready to deploy</dt>
+          <dd className="text-[28px] leading-[34px] font-semibold font-mono tabular-nums text-[#097350]">
+            {safeStats.available}
+          </dd>
+        </button>
 
-        {/* In Repair / Maintenance */}
-        <div
+        <button
+          type="button"
+          onClick={() => onNavigateToInventory({ status: "IN_USE" })}
+          className="p-5 text-left hover:bg-[#F5F5F5] transition-colors duration-150 flex flex-col gap-2"
+        >
+          <dt className="text-sm leading-5 tracking-[-0.01em] font-semibold text-[#171717]">In use</dt>
+          <dd className="text-[28px] leading-[34px] font-semibold font-mono tabular-nums text-[#171717]">
+            {safeStats.inUse}
+          </dd>
+        </button>
+
+        <button
+          type="button"
           onClick={onNavigateToMaintenance}
-          className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs hover:border-amber-300 transition-all cursor-pointer"
+          className="p-5 text-left hover:bg-[#F5F5F5] transition-colors duration-150 flex flex-col gap-2"
         >
-          <div className="flex items-center justify-between text-slate-500">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-amber-800">
-              Maintenance
-            </span>
-            <span className="p-1 bg-amber-50 rounded text-amber-700">
-              <Wrench className="w-3.5 h-3.5" />
-            </span>
-          </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-slate-900">{safeStats.maintenance}</span>
-            <span className="text-xs text-amber-600 font-medium">Diagnostic</span>
-          </div>
-        </div>
+          <dt className="text-sm leading-5 tracking-[-0.01em] font-semibold text-[#171717]">Maintenance bench</dt>
+          <dd
+            className={`text-[28px] leading-[34px] font-semibold font-mono tabular-nums ${
+              (safeStats.maintenance || 0) > 0 ? "text-[#B45309]" : "text-[#171717]"
+            }`}
+          >
+            {safeStats.maintenance}
+          </dd>
+        </button>
 
-        {/* Missing Serials */}
-        <div
+        <button
+          type="button"
           onClick={() => onNavigateToInventory({ needsAttention: true })}
-          className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs hover:border-slate-300 transition-all cursor-pointer"
+          className="p-5 text-left hover:bg-[#F5F5F5] transition-colors duration-150 flex flex-col gap-2"
         >
-          <div className="flex items-center justify-between text-slate-500">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
-              Missing S/N
-            </span>
-            <span className="p-1 bg-slate-100 rounded text-slate-700">
-              <AlertTriangle className="w-3.5 h-3.5" />
-            </span>
+          <dt className="text-sm leading-5 tracking-[-0.01em] font-semibold text-[#171717]">Missing serials</dt>
+          <dd
+            className={`text-[28px] leading-[34px] font-semibold font-mono tabular-nums ${
+              (safeStats.missingSerials || 0) > 0 ? "text-[#B45309]" : "text-[#171717]"
+            }`}
+          >
+            {safeStats.missingSerials}
+          </dd>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigateToInventory({ duplicateOnly: true })}
+          className="p-5 text-left hover:bg-[#F5F5F5] transition-colors duration-150 flex flex-col gap-2"
+        >
+          <dt className="text-sm leading-5 tracking-[-0.01em] font-semibold text-[#171717]">Duplicate tags</dt>
+          <dd
+            className={`text-[28px] leading-[34px] font-semibold font-mono tabular-nums ${
+              (safeStats.duplicateTags || 0) > 0 ? "text-[#E51227]" : "text-[#171717]"
+            }`}
+          >
+            {safeStats.duplicateTags}
+          </dd>
+        </button>
+      </dl>
+
+      {/* 3. Operational Recharts Analytics */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+        <div className="lg:col-span-6 bg-white rounded-lg border border-[#E5E5E5] p-5 flex flex-col justify-between gap-4">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-[15px] leading-[22px] tracking-[-0.01em] font-semibold text-[#171717]">
+              Fleet physical condition
+            </h2>
+            {poorOrDamaged > 0 && (
+              <span className="text-xs font-mono tabular-nums text-[#737373]">
+                {poorOrDamaged} poor or damaged
+              </span>
+            )}
           </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-slate-900">{safeStats.missingSerials}</span>
-            <span className="text-xs text-slate-500 font-medium">Unrecorded</span>
+
+          <div className="h-[200px] w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart
+                data={conditionChartData}
+                layout="vertical"
+                margin={{ top: 8, right: 36, left: 4, bottom: 4 }}
+              >
+                <CartesianGrid stroke="#F0F0F0" strokeDasharray="2 3" horizontal={false} />
+                <XAxis
+                  type="number"
+                  allowDecimals={false}
+                  axisLine={{ stroke: "#E5E5E5" }}
+                  tickLine={false}
+                  tick={{ fill: "#737373", fontSize: 11, fontFamily: '"IBM Plex Sans", sans-serif' }}
+                />
+                <YAxis
+                  type="category"
+                  dataKey="label"
+                  width={84}
+                  axisLine={{ stroke: "#E5E5E5" }}
+                  tickLine={false}
+                  tick={{ fill: "#525252", fontSize: 13 }}
+                />
+                <Tooltip
+                  cursor={{ fill: "#F5F5F5" }}
+                  content={<ChartTooltip valueFormatter={(v) => `${v} units`} />}
+                />
+                <Bar
+                  dataKey="count"
+                  name="Assets"
+                  radius={[0, 4, 4, 0]}
+                  barSize={18}
+                  isAnimationActive={false}
+                >
+                  {conditionChartData.map((entry, idx) => (
+                    <Cell key={idx} fill={entry.color} />
+                  ))}
+                  <LabelList
+                    dataKey="count"
+                    position="right"
+                    style={{
+                      fill: "#171717",
+                      fontSize: 13,
+                      fontWeight: 600,
+                      fontFamily: '"IBM Plex Sans", sans-serif',
+                    }}
+                  />
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
           </div>
         </div>
 
-        {/* Duplicate Tags */}
-        <div
-          onClick={() => onNavigateToInventory({ duplicateOnly: true })}
-          className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs hover:border-rose-300 transition-all cursor-pointer"
-        >
-          <div className="flex items-center justify-between text-slate-500">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-rose-800">
-              Duplicate Tags
-            </span>
-            <span className="p-1 bg-rose-50 rounded text-rose-700">
-              <AlertTriangle className="w-3.5 h-3.5" />
+        <div className="lg:col-span-6 bg-white rounded-lg border border-[#E5E5E5] p-5 flex flex-col justify-between gap-4">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-[15px] leading-[22px] tracking-[-0.01em] font-semibold text-[#171717]">
+              Recent handover mix
+            </h2>
+            <span className="text-xs font-mono tabular-nums text-[#737373]">
+              {recentList.length} handovers
             </span>
           </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-rose-700">{safeStats.duplicateTags}</span>
-            <span className="text-xs text-rose-600 font-medium">Review</span>
+
+          <div className="h-[200px] w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart
+                data={handoverMixData}
+                margin={{ top: 24, right: 12, left: 0, bottom: 4 }}
+              >
+                <CartesianGrid stroke="#F0F0F0" strokeDasharray="2 3" vertical={false} />
+                <XAxis
+                  dataKey="label"
+                  axisLine={{ stroke: "#E5E5E5" }}
+                  tickLine={false}
+                  tick={{ fill: "#525252", fontSize: 12, fontWeight: 500 }}
+                />
+                <YAxis
+                  allowDecimals={false}
+                  width={36}
+                  axisLine={{ stroke: "#E5E5E5" }}
+                  tickLine={false}
+                  tick={{ fill: "#737373", fontSize: 11, fontFamily: '"IBM Plex Sans", sans-serif' }}
+                />
+                <Tooltip
+                  cursor={{ fill: "#F5F5F5" }}
+                  content={<ChartTooltip valueFormatter={(v) => `${v} events`} />}
+                />
+                <Bar
+                  dataKey="count"
+                  name="Handovers"
+                  radius={[4, 4, 0, 0]}
+                  barSize={40}
+                  isAnimationActive={false}
+                >
+                  {handoverMixData.map((entry, idx) => (
+                    <Cell key={idx} fill={entry.color} />
+                  ))}
+                  <LabelList
+                    dataKey="count"
+                    position="top"
+                    style={{
+                      fill: "#171717",
+                      fontSize: 13,
+                      fontWeight: 600,
+                      fontFamily: '"IBM Plex Sans", sans-serif',
+                    }}
+                  />
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
           </div>
         </div>
       </div>
 
-      {/* 3. Operational Feed & Actionable Issue Lists */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        {/* Recent Handover & Custody Activity Feed */}
-        <div className="lg:col-span-7 bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs space-y-4">
-          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-            <div className="flex items-center gap-2">
-              <Clock className="w-4 h-4 text-brand-600" />
-              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">
-                Recent Handover & Custody Log
-              </h3>
-            </div>
-            <div className="flex items-center gap-2 text-[10px] text-slate-400">
-              <span>{assignmentsCount} Assigns</span>•<span>{transfersCount} Transfers</span>•<span>{returnsCount} Returns</span>
-            </div>
+      {/* 4. Operational Feed Table (7) & Task Queue (5) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+        <div className="lg:col-span-7 bg-white rounded-lg border border-[#E5E5E5] overflow-hidden flex flex-col">
+          <div className="px-5 py-4 border-b border-[#E5E5E5] flex items-center justify-between gap-3">
+            <h2 className="text-[15px] leading-[22px] tracking-[-0.01em] font-semibold text-[#171717]">
+              Recent handover log
+            </h2>
+            <button
+              type="button"
+              onClick={() => onNavigateToInventory({ status: "ALL" })}
+              className="text-[13px] font-medium text-[#5B0017] hover:text-[#881237] transition-colors duration-150"
+            >
+              View inventory
+            </button>
           </div>
 
-          <div className="space-y-3">
-            {recentList.length === 0 ? (
-              <p className="text-center py-8 text-xs text-slate-400">No recent activity recorded.</p>
-            ) : (
-              recentList.map((item) => (
-                <div
-                  key={item.id}
-                  className="p-3 bg-slate-50/70 hover:bg-slate-100/70 rounded-xl border border-slate-200/80 transition-colors flex items-center justify-between gap-3 text-xs"
-                >
-                  <div className="flex items-center gap-3">
-                    <span
-                      className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${
-                        item.actionType === "ASSIGN"
-                          ? "bg-emerald-100 text-emerald-800"
-                          : item.actionType === "TRANSFER"
-                          ? "bg-blue-100 text-blue-800"
-                          : item.actionType === "RETURN"
-                          ? "bg-amber-100 text-amber-800"
-                          : "bg-rose-100 text-rose-800"
-                      }`}
+          {recentList.length === 0 ? (
+            <p className="text-center py-10 text-xs text-[#737373]">No recent activity recorded</p>
+          ) : (
+            <div className="overflow-x-auto max-h-[380px] overflow-y-auto">
+              <table className="w-full text-left border-collapse">
+                <thead className="bg-[#F5F5F5] border-b border-[#E5E5E5] sticky top-0 z-10">
+                  <tr>
+                    <th className="py-3 pl-4 pr-2 text-xs font-medium text-[#525252] whitespace-nowrap">
+                      Asset tag
+                    </th>
+                    <th className="py-3 px-2 text-xs font-medium text-[#525252] whitespace-nowrap">
+                      Device name
+                    </th>
+                    <th className="py-3 px-2 text-xs font-medium text-[#525252] whitespace-nowrap">
+                      Entity
+                    </th>
+                    <th className="py-3 px-2 text-xs font-medium text-[#525252] whitespace-nowrap">
+                      Action
+                    </th>
+                    <th className="py-3 px-2 text-xs font-medium text-[#525252] whitespace-nowrap">
+                      Employee
+                    </th>
+                    <th className="py-3 pl-2 pr-4 text-right text-xs font-medium text-[#525252] whitespace-nowrap">
+                      Date
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#F0F0F0]">
+                  {recentList.map((item) => (
+                    <tr
+                      key={item.id}
+                      onClick={() => item.asset?.id && onViewAssetDetails(item.asset.id)}
+                      className="hover:bg-[#F5F5F5] transition-colors duration-150 cursor-pointer"
                     >
-                      {item.actionType}
-                    </span>
-                    <div>
-                      <span className="font-semibold text-slate-900 block">
-                        {item.asset?.assetTag} • {item.asset?.assetName}
-                      </span>
-                      <span className="text-[11px] text-slate-500 flex items-center gap-1.5 mt-0.5">
-                        <User className="w-3 h-3 text-slate-400" />
-                        {item.employee ? item.employee.name : "Storage Pool"}
-                        {item.handoverDocRef && (
-                          <span className="font-mono text-slate-400">({item.handoverDocRef})</span>
-                        )}
-                      </span>
-                    </div>
-                  </div>
-
-                  <span className="text-[11px] font-mono text-slate-400 shrink-0">
-                    {formatDate(item.assignedAt)}
-                  </span>
-                </div>
-              ))
-            )}
-          </div>
+                      <td className="py-3 pl-4 pr-2 text-sm font-semibold font-mono tabular-nums text-[#171717] whitespace-nowrap">
+                        {item.asset?.assetTag || "—"}
+                      </td>
+                      <td className="py-3 px-2 text-[13px] text-[#171717] max-w-[180px] truncate">
+                        {item.asset?.assetName || "—"}
+                      </td>
+                      <td className="py-3 px-2 whitespace-nowrap">
+                        <EntityBadge code={item.asset?.company?.code} size="xs" />
+                      </td>
+                      <td className="py-3 px-2 whitespace-nowrap">
+                        <span
+                          className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${
+                            ACTION_BADGE_STYLES[item.actionType] || "bg-[#F5F5F5] text-[#525252]"
+                          }`}
+                        >
+                          {item.actionType}
+                        </span>
+                      </td>
+                      <td className="py-3 px-2 text-[13px] text-[#525252] whitespace-nowrap">
+                        {item.employee ? item.employee.name : "Storage pool"}
+                      </td>
+                      <td className="py-3 pl-2 pr-4 text-right text-[13px] font-mono tabular-nums text-[#737373] whitespace-nowrap">
+                        {formatDate(item.assignedAt)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
 
-        {/* Actionable Issue List & Task Queue */}
-        <div className="lg:col-span-5 bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs space-y-4">
-          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800 flex items-center gap-2">
-              <AlertTriangle className="w-4 h-4 text-amber-600" />
-              <span>Operational Task Queue</span>
-            </h3>
-            <span className="text-[11px] font-semibold text-slate-500">
-              {safeStats.requiringAttention || 0} Actionable Items
+        <div className="lg:col-span-5 bg-white rounded-lg border border-[#E5E5E5] overflow-hidden flex flex-col">
+          <div className="px-5 py-4 border-b border-[#E5E5E5] flex items-center justify-between gap-3">
+            <h2 className="text-[15px] leading-[22px] tracking-[-0.01em] font-semibold text-[#171717]">
+              Operational task queue
+            </h2>
+            <span className="text-xs font-mono tabular-nums text-[#737373]">
+              {safeStats.requiringAttention || 0} items
             </span>
           </div>
 
-          <div className="space-y-3">
-            {(safeStats.requiringAttention || 0) === 0 ? (
-              <div className="p-4 bg-emerald-50/70 border border-emerald-200 rounded-xl flex items-center gap-3 text-xs">
-                <div className="p-2 bg-emerald-100 rounded-lg text-emerald-700 shrink-0">
-                  <CheckCircle2 className="w-5 h-5 text-emerald-600" />
-                </div>
-                <div>
-                  <span className="font-bold text-emerald-950 block">Operational Queue Clear</span>
-                  <span className="text-emerald-700 text-[11px]">
-                    No immediate maintenance diagnostics, duplicate tags, or audit flags pending.
+          {(safeStats.requiringAttention || 0) === 0 ? (
+            <div className="px-5 py-6 flex items-center gap-2.5 text-[13px] text-[#525252]">
+              <Icon name="circle-check" size="md" decorative className="text-[#097350]" />
+              <span>No pending diagnostics, duplicate tags, or audit flags.</span>
+            </div>
+          ) : (
+            <div className="divide-y divide-[#F0F0F0] flex-1">
+              {(safeStats.duplicateTags || 0) > 0 && (
+                <div className="px-5 py-3 hover:bg-[#F5F5F5] transition-colors duration-150 flex items-center justify-between gap-3">
+                  <span className="text-[13px] text-[#171717] truncate">
+                    Duplicate tag verification
                   </span>
-                </div>
-              </div>
-            ) : (
-              <>
-                {/* Task: Duplicate Tag Audit */}
-                {(safeStats.duplicateTags || 0) > 0 && (
-                  <div className="p-3.5 bg-rose-50/60 border border-rose-200 rounded-xl space-y-1.5">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-rose-950 flex items-center gap-1.5">
-                        <span className="w-2 h-2 rounded-full bg-rose-600" />
-                        Duplicate Tag Verification
-                      </span>
-                      <span className="text-[10px] bg-rose-200/80 text-rose-800 font-bold px-1.5 py-0.2 rounded-full">
-                        {safeStats.duplicateTags}
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-rose-800 leading-snug">
-                      Review legacy imported assets with identical asset tags to verify serial numbers and confirm distinct physical identities.
-                    </p>
+                  <div className="flex items-center gap-5 shrink-0">
+                    <span className="text-sm font-semibold font-mono tabular-nums text-[#E51227]">
+                      {safeStats.duplicateTags}
+                    </span>
                     <button
+                      type="button"
                       onClick={() => onNavigateToInventory({ duplicateOnly: true })}
-                      className="text-xs font-bold text-rose-700 hover:text-rose-900 inline-flex items-center gap-1 pt-1"
+                      className="text-[13px] font-medium text-[#5B0017] hover:text-[#881237] transition-colors duration-150"
                     >
-                      <span>Open Duplicate Filter</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
+                      Verify
                     </button>
                   </div>
-                )}
+                </div>
+              )}
 
-                {/* Task: Maintenance Diagnostic Clearance */}
-                {(safeStats.maintenance || 0) > 0 && (
-                  <div className="p-3.5 bg-amber-50/60 border border-amber-200 rounded-xl space-y-1.5">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-amber-950 flex items-center gap-1.5">
-                        <span className="w-2 h-2 rounded-full bg-amber-600" />
-                        Service & Repair Diagnostics
-                      </span>
-                      <span className="text-[10px] bg-amber-200/80 text-amber-800 font-bold px-1.5 py-0.2 rounded-full">
-                        {safeStats.maintenance}
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-amber-800 leading-snug">
-                      Review devices currently undergoing diagnostic bench work, battery replacements, or vendor RMA repair.
-                    </p>
+              {(safeStats.maintenance || 0) > 0 && (
+                <div className="px-5 py-3 hover:bg-[#F5F5F5] transition-colors duration-150 flex items-center justify-between gap-3">
+                  <span className="text-[13px] text-[#171717] truncate">
+                    Hardware in maintenance bench
+                  </span>
+                  <div className="flex items-center gap-5 shrink-0">
+                    <span className="text-sm font-semibold font-mono tabular-nums text-[#B45309]">
+                      {safeStats.maintenance}
+                    </span>
                     <button
+                      type="button"
                       onClick={onNavigateToMaintenance}
-                      className="text-xs font-bold text-amber-700 hover:text-amber-900 inline-flex items-center gap-1 pt-1"
+                      className="text-[13px] font-medium text-[#5B0017] hover:text-[#881237] transition-colors duration-150"
                     >
-                      <span>View Maintenance Queue</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
+                      Open bench
                     </button>
                   </div>
-                )}
+                </div>
+              )}
 
-                {/* Task: Unnumbered Hardware Audit */}
-                {(safeStats.missingSerials || 0) > 0 && (
-                  <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-1.5">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                        <span className="w-2 h-2 rounded-full bg-slate-400" />
-                        Hardware S/N Physical Audit
-                      </span>
-                      <span className="text-[10px] bg-slate-200 text-slate-700 font-bold px-1.5 py-0.2 rounded-full">
-                        {safeStats.missingSerials}
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-slate-600 leading-snug">
-                      Record serial numbers for legacy assets before the upcoming physical Stock Opname audit cycle.
-                    </p>
+              {(safeStats.missingSerials || 0) > 0 && (
+                <div className="px-5 py-3 hover:bg-[#F5F5F5] transition-colors duration-150 flex items-center justify-between gap-3">
+                  <span className="text-[13px] text-[#171717] truncate">
+                    Unrecorded serial numbers
+                  </span>
+                  <div className="flex items-center gap-5 shrink-0">
+                    <span className="text-sm font-semibold font-mono tabular-nums text-[#B45309]">
+                      {safeStats.missingSerials}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onNavigateToInventory({ needsAttention: true })}
+                      className="text-[13px] font-medium text-[#5B0017] hover:text-[#881237] transition-colors duration-150"
+                    >
+                      Inspect
+                    </button>
                   </div>
-                )}
-              </>
-            )}
-          </div>
+                </div>
+              )}
+
+              {(safeStats.missing || 0) > 0 && (
+                <div className="px-5 py-3 hover:bg-[#F5F5F5] transition-colors duration-150 flex items-center justify-between gap-3">
+                  <span className="text-[13px] text-[#171717] truncate">Missing hardware</span>
+                  <div className="flex items-center gap-5 shrink-0">
+                    <span className="text-sm font-semibold font-mono tabular-nums text-[#E51227]">
+                      {safeStats.missing}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onNavigateToInventory({ status: "MISSING" })}
+                      className="text-[13px] font-medium text-[#5B0017] hover:text-[#881237] transition-colors duration-150"
+                    >
+                      Resolve
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {poorOrDamaged > 0 && (
+                <div className="px-5 py-3 hover:bg-[#F5F5F5] transition-colors duration-150 flex items-center justify-between gap-3">
+                  <span className="text-[13px] text-[#171717] truncate">
+                    Poor or damaged hardware
+                  </span>
+                  <div className="flex items-center gap-5 shrink-0">
+                    <span className="text-sm font-semibold font-mono tabular-nums text-[#C2410C]">
+                      {poorOrDamaged}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onNavigateToInventory({ needsAttention: true })}
+                      className="text-[13px] font-medium text-[#5B0017] hover:text-[#881237] transition-colors duration-150"
+                    >
+                      Review
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </div>
     </div>
   );
 }
-

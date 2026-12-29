@@ -20,8 +20,11 @@ export async function GET(request: Request) {
     const condition = searchParams.get("condition");
     const duplicateOnly = searchParams.get("isDuplicateTag") === "true";
     const needsAttention = searchParams.get("needsAttention") === "true";
-    const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10));
-    const limit = Math.max(1, Math.min(100, parseInt(searchParams.get("limit") || "15", 10)));
+    const fetchAll = searchParams.get("all") === "true";
+    const page = fetchAll ? 1 : Math.max(1, parseInt(searchParams.get("page") || "1", 10));
+    const limit = fetchAll
+      ? 5000
+      : Math.max(1, Math.min(100, parseInt(searchParams.get("limit") || "15", 10)));
     const skip = (page - 1) * limit;
 
     const where: any = {
@@ -65,27 +68,37 @@ export async function GET(request: Request) {
     }
 
     if (needsAttention) {
-      where.OR = [
-        { isDuplicateTag: true },
-        { status: { in: ["MAINTENANCE", "MISSING"] } },
-        { physicalCondition: { in: ["POOR", "DAMAGED"] } },
-        { serialNumber: null },
-        { serialNumber: "" },
+      where.AND = [
+        ...(where.AND || []),
+        {
+          OR: [
+            { isDuplicateTag: true },
+            { status: { in: ["MAINTENANCE", "MISSING"] } },
+            { physicalCondition: { in: ["POOR", "DAMAGED"] } },
+            { serialNumber: null },
+            { serialNumber: "" },
+          ],
+        },
       ];
     }
 
     if (search) {
-      where.OR = [
-        { assetTag: { contains: search, mode: "insensitive" } },
-        { assetName: { contains: search, mode: "insensitive" } },
-        { model: { contains: search, mode: "insensitive" } },
-        { cpu: { contains: search, mode: "insensitive" } },
-        { ram: { contains: search, mode: "insensitive" } },
-        { serialNumber: { contains: search, mode: "insensitive" } },
-        { laptopCode: { contains: search, mode: "insensitive" } },
-        { location: { contains: search, mode: "insensitive" } },
-        { username: { contains: search, mode: "insensitive" } },
-        { assignedEmployee: { name: { contains: search, mode: "insensitive" } } },
+      where.AND = [
+        ...(where.AND || []),
+        {
+          OR: [
+            { assetTag: { contains: search, mode: "insensitive" } },
+            { assetName: { contains: search, mode: "insensitive" } },
+            { model: { contains: search, mode: "insensitive" } },
+            { cpu: { contains: search, mode: "insensitive" } },
+            { ram: { contains: search, mode: "insensitive" } },
+            { serialNumber: { contains: search, mode: "insensitive" } },
+            { laptopCode: { contains: search, mode: "insensitive" } },
+            { location: { contains: search, mode: "insensitive" } },
+            { username: { contains: search, mode: "insensitive" } },
+            { assignedEmployee: { name: { contains: search, mode: "insensitive" } } },
+          ],
+        },
       ];
     }
 
@@ -136,7 +149,7 @@ export async function GET(request: Request) {
         where: {
           ...(companyId && companyId !== "ALL" ? { asset: { companyId } } : {}),
         },
-        take: 8,
+        take: 50,
         orderBy: { assignedAt: "desc" },
         include: {
           asset: {
@@ -146,11 +159,11 @@ export async function GET(request: Request) {
               assetName: true,
               category: true,
               companyId: true,
-              company: { select: { code: true } },
+              company: { select: { id: true, code: true, name: true } },
             },
           },
           employee: {
-            select: { id: true, name: true, employeeId: true },
+            select: { id: true, name: true, employeeId: true, department: true },
           },
         },
       }),
@@ -209,19 +222,26 @@ export async function GET(request: Request) {
       count,
     }));
 
-    // Grouping by Condition
-    const conditionCountMap = new Map<string, number>();
-    for (const item of allAssetsForStats) {
-      conditionCountMap.set(item.physicalCondition, (conditionCountMap.get(item.physicalCondition) || 0) + 1);
-    }
-    const byCondition = Array.from(conditionCountMap.entries()).map(([condition, count]) => ({
-      condition,
-      count,
-    }));
+    // Grouping by Condition (record shape matching DashboardStats)
+    const byCondition = {
+      EXCELLENT: allAssetsForStats.filter((a) => a.physicalCondition === "EXCELLENT").length,
+      GOOD: allAssetsForStats.filter((a) => a.physicalCondition === "GOOD").length,
+      FAIR: allAssetsForStats.filter((a) => a.physicalCondition === "FAIR").length,
+      POOR: allAssetsForStats.filter((a) => a.physicalCondition === "POOR").length,
+      DAMAGED: allAssetsForStats.filter((a) => a.physicalCondition === "DAMAGED").length,
+    };
+
+    const totalPurchaseCost = permissions.canViewFinancials
+      ? allAssetsForStats.reduce((sum, a) => sum + (Number(a.purchaseCost) || 0), 0)
+      : null;
+    const totalNetBookValue = permissions.canViewFinancials
+      ? allAssetsForStats.reduce((sum, a) => sum + (Number(a.netBookValue) || 0), 0)
+      : null;
 
     // Calculate dynamic stats
     const stats = {
       total: totalCount,
+      totalAssets: totalCount,
       inUse: inUseCount,
       available: availableCount,
       maintenance: maintenanceCount,
@@ -237,12 +257,10 @@ export async function GET(request: Request) {
       byStatus,
       byCondition,
       recentAssignments: recentAssignmentsRaw,
-      // Financial aggregates (only populated if user role has permission)
-      totalPurchaseCost: permissions.canViewFinancials
-        ? allAssetsForStats.reduce((sum, a) => sum + (Number(a.purchaseCost) || 0), 0)
-        : null,
-      totalNetBookValue: permissions.canViewFinancials
-        ? allAssetsForStats.reduce((sum, a) => sum + (Number(a.netBookValue) || 0), 0)
+      totalPurchaseCost,
+      totalNetBookValue,
+      financials: permissions.canViewFinancials
+        ? { totalPurchaseCost: totalPurchaseCost || 0, totalNetBookValue: totalNetBookValue || 0 }
         : null,
     };
 

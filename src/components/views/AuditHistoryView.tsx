@@ -17,6 +17,9 @@ import {
   RefreshCw,
 } from "lucide-react";
 import * as XLSX from "xlsx";
+import { Select } from "@/components/ui/Select";
+import { EntityBadge } from "@/components/ui/EntityBadge";
+import { sanitizeExcelRows } from "@/lib/format";
 
 interface AuditHistoryViewProps {
   currentRole: UserRole;
@@ -112,7 +115,7 @@ export default function AuditHistoryView({
       "Performed By": l.performed_by || "System",
     }));
 
-    const worksheet = XLSX.utils.json_to_sheet(rows);
+    const worksheet = XLSX.utils.json_to_sheet(sanitizeExcelRows(rows));
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, worksheet, "Audit Trail");
     XLSX.writeFile(workbook, `Audit_Trail_${new Date().toISOString().slice(0, 10)}.xlsx`);
@@ -170,34 +173,34 @@ export default function AuditHistoryView({
 
         <div className="flex items-center gap-3 w-full md:w-auto">
           {/* Action Filter */}
-          <select
+          <Select
             value={actionFilter}
-            onChange={(e) => setActionFilter(e.target.value)}
-            className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 focus:outline-hidden"
-          >
-            <option value="ALL">All Actions</option>
-            <option value="ASSIGN">ASSIGN</option>
-            <option value="RETURN">RETURN</option>
-            <option value="TRANSFER">TRANSFER</option>
-            <option value="REPLACEMENT">REPLACEMENT</option>
-            <option value="CREATE">CREATE</option>
-            <option value="UPDATE">UPDATE</option>
-            <option value="ARCHIVE">ARCHIVE</option>
-          </select>
+            onValueChange={setActionFilter}
+            aria-label="Filter by action"
+            className="min-w-[140px]"
+            options={[
+              { value: "ALL", label: "All Actions" },
+              { value: "ASSIGN", label: "ASSIGN" },
+              { value: "RETURN", label: "RETURN" },
+              { value: "TRANSFER", label: "TRANSFER" },
+              { value: "REPLACEMENT", label: "REPLACEMENT" },
+              { value: "CREATE", label: "CREATE" },
+              { value: "UPDATE", label: "UPDATE" },
+              { value: "ARCHIVE", label: "ARCHIVE" },
+            ]}
+          />
 
           {/* Company Filter */}
-          <select
+          <Select
             value={companyFilter}
-            onChange={(e) => setCompanyFilter(e.target.value)}
-            className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 focus:outline-hidden"
-          >
-            <option value="ALL">All Entities</option>
-            {companies.map((c) => (
-              <option key={c.id} value={c.code}>
-                {c.code}
-              </option>
-            ))}
-          </select>
+            onValueChange={setCompanyFilter}
+            aria-label="Filter by entity"
+            className="min-w-[125px]"
+            options={[
+              { value: "ALL", label: "All Entities" },
+              ...companies.map((c) => ({ value: c.code, label: c.code })),
+            ]}
+          />
         </div>
       </div>
 
@@ -254,9 +257,7 @@ export default function AuditHistoryView({
                       </span>
                     </td>
                     <td className="py-3 px-3">
-                      <span className="px-1.5 py-0.5 bg-slate-100 border border-slate-200 rounded text-[10px] font-bold text-slate-700">
-                        {l.asset?.company?.code || "-"}
-                      </span>
+                      <EntityBadge code={l.asset?.company?.code} size="xs" />
                     </td>
                     <td className="py-3 px-4 text-slate-700 font-medium">
                       {l.notes || l.details || "Administrative event logged"}

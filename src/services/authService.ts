@@ -1,4 +1,10 @@
-import { supabase, isSupabaseConfigured, clearAuthLinkType } from "@/lib/supabase";
+import { supabase, isSupabaseConfigured, clearAuthLinkType, getAuthLinkType } from "@/lib/supabase";
+
+export { getAuthLinkType };
+
+export function isCloudAuthMode(): boolean {
+  return isSupabaseConfigured();
+}
 import { UserRole, UserSession, ApprovalStatus } from "@/types";
 
 export interface LoginCredentials {
@@ -206,6 +212,34 @@ export async function setNewPassword(
     return { success: true, email };
   } catch (err: any) {
     return { success: false, error: err.message || "Failed to set the new password." };
+  }
+}
+
+/**
+ * Update password for the currently signed-in user without signing out.
+ */
+export async function updateCurrentPassword(
+  newPassword: string
+): Promise<{ success: boolean; error?: string }> {
+  if (!newPassword || newPassword.length < 8) {
+    return { success: false, error: "New password must be at least 8 characters long." };
+  }
+
+  if (!isSupabaseConfigured()) {
+    return { success: true };
+  }
+
+  try {
+    const { error } = await supabase.auth.updateUser({ password: newPassword });
+    if (error) {
+      return { success: false, error: error.message };
+    }
+    return { success: true };
+  } catch (err: any) {
+    return {
+      success: false,
+      error: err.message || "Failed to update password. Please try again.",
+    };
   }
 }
 

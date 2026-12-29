@@ -3,22 +3,32 @@
 import React from "react";
 import { UserRole } from "@/types";
 import { ROLE_PERMISSIONS } from "@/lib/permissions";
+import { Icon } from "@/components/ui/Icon";
 import {
-  Building2,
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  Cell,
   PieChart,
-  CheckCircle2,
-  Box,
-  Wrench,
-  AlertTriangle,
-  Coins,
-  TrendingUp,
-  Percent,
-  Layers,
-  ArrowRight,
-  Info,
-  ShieldCheck,
-  Package,
-} from "lucide-react";
+  Pie,
+  LabelList,
+} from "recharts";
+import { OverviewSkeleton } from "@/components/ui/Skeleton";
+import { EntityBadge } from "@/components/ui/EntityBadge";
+import {
+  CHART_COLORS,
+  CONDITION_COLORS,
+  ENTITY_COLORS,
+  ENTITY_PALETTE,
+  ChartTooltip,
+  formatFullIDR,
+  getCategoryColor,
+  normalizeConditionMap,
+} from "@/components/charts/ChartPrimitives";
 
 interface ManagementOverviewProps {
   stats: any;
@@ -38,19 +48,13 @@ export default function ManagementOverview({
   stats,
   loading = false,
   currentRole,
-  selectedCompanyName,
   onNavigateToInventory,
   onNavigateToMaintenance,
 }: ManagementOverviewProps) {
   const permissions = ROLE_PERMISSIONS[currentRole];
 
-  if (loading && !stats) {
-    return (
-      <div className="py-16 text-center text-slate-400 animate-in fade-in duration-150">
-        <div className="inline-block animate-spin rounded-full h-8 w-8 border-2 border-brand-500 border-t-transparent" />
-        <p className="mt-3 text-xs font-medium">Computing management metrics...</p>
-      </div>
-    );
+  if (loading) {
+    return <OverviewSkeleton />;
   }
 
   const safeStats = stats || {
@@ -58,6 +62,8 @@ export default function ManagementOverview({
     inUse: 0,
     available: 0,
     maintenance: 0,
+    missing: 0,
+    disposed: 0,
     duplicateTags: 0,
     missingSerials: 0,
     requiringAttention: 0,
@@ -65,490 +71,593 @@ export default function ManagementOverview({
     utilizationRate: 0,
     byCompany: [],
     byCategory: [],
+    byCondition: {},
     totalPurchaseCost: null,
     totalNetBookValue: null,
-  };
-
-  const formatCurrency = (val?: number | null) => {
-    if (val === undefined || val === null) return "—";
-    return new Intl.NumberFormat("id-ID", {
-      style: "currency",
-      currency: "IDR",
-      maximumFractionDigits: 0,
-    }).format(val);
   };
 
   const total = safeStats.total || 0;
   const inUse = safeStats.inUse || 0;
   const available = safeStats.available || 0;
   const maintenance = safeStats.maintenance || 0;
+  const missing = safeStats.missing || 0;
+  const disposed = safeStats.disposed || 0;
   const duplicateTags = safeStats.duplicateTags || 0;
   const missingSerials = safeStats.missingSerials || 0;
   const requiringAttention = safeStats.requiringAttention || 0;
-  const totalAttentionIssues = safeStats.totalAttentionIssues || (duplicateTags + maintenance + missingSerials);
-  const utilizationRate = safeStats.utilizationRate || (total > 0 ? Math.round((inUse / total) * 100) : 0);
+  const utilizationRate =
+    safeStats.utilizationRate || (total > 0 ? Math.round((inUse / total) * 100) : 0);
 
-  const getDisplayPercentage = (count: number, totalCount: number) => {
-    if (totalCount === 0) return "0%";
-    const pct = (count / totalCount) * 100;
-    if (pct > 0 && pct < 1) return "<1%";
-    return `${Math.round(pct)}%`;
-  };
+  const conditionMap = normalizeConditionMap(safeStats.byCondition);
+  const poorOrDamaged = (conditionMap.POOR || 0) + (conditionMap.DAMAGED || 0);
 
-  // Management Insights generated strictly from database facts
-  const insights: string[] = [];
-  if (total > 0) {
-    insights.push(`${utilizationRate}% of total hardware assets are actively deployed to personnel.`);
-  } else {
-    insights.push("No hardware assets currently registered in this scope.");
-  }
-
-  if (available > 0) {
-    insights.push(`${available} assets are unassigned and in storage, ready for deployment.`);
-  }
-
-  if (requiringAttention > 0) {
-    insights.push(`${requiringAttention} distinct hardware asset${requiringAttention > 1 ? "s" : ""} require management review across ${totalAttentionIssues} total logged issue flags (no double counting).`);
-  }
-
-  if (duplicateTags > 0) {
-    insights.push(`${duplicateTags} duplicate Asset Tag occurrences flagged across legacy imports.`);
-  }
-
-  if (maintenance > 0) {
-    insights.push(`${maintenance} device${maintenance > 1 ? "s are" : " is"} currently under maintenance or repair.`);
-  }
-
-  if (missingSerials > 0) {
-    insights.push(`${missingSerials} unnumbered legacy assets without recorded serial numbers.`);
-  }
-
-  // Company colors for SVG Donut (GMD, GMC, TEL, RCI and dynamic entities)
-  const COMPANY_COLORS: Record<string, string> = {
-    GMD: "#4f46e5", // Indigo
-    GMC: "#0284c7", // Sky
-    TEL: "#059669", // Emerald
-    RCI: "#d97706", // Amber
-    Other: "#64748b",
-  };
-  const COLOR_PALETTE = ["#4f46e5", "#0284c7", "#059669", "#d97706", "#8b5cf6", "#ec4899", "#14b8a6", "#f97316"];
-
-  // Prepare donut segments
-  const companyData: Array<{ code: string; count: number; percentage: number; color: string }> = (
-    safeStats.byCompany || []
-  ).map((c: any, idx: number) => ({
+  const companyData = (safeStats.byCompany || []).map((c: any, idx: number) => ({
     code: c.code,
-    count: c.count,
-    percentage: c.percentage,
-    color: COMPANY_COLORS[c.code] || COLOR_PALETTE[idx % COLOR_PALETTE.length],
+    name: c.name || c.code,
+    count: Number(c.count) || 0,
+    percentage: Number(c.percentage) || 0,
+    color: ENTITY_COLORS[c.code] || ENTITY_PALETTE[idx % ENTITY_PALETTE.length],
   }));
 
-  // Calculate SVG Donut stroke offsets
-  let cumulativePercent = 0;
-  const donutSegments = companyData.map((c) => {
-    const strokeDasharray = `${c.percentage} ${100 - c.percentage}`;
-    const strokeDashoffset = -cumulativePercent;
-    cumulativePercent += c.percentage;
-    return {
-      ...c,
-      strokeDasharray,
-      strokeDashoffset,
-    };
-  });
+  const categoryChartData = [...(safeStats.byCategory || [])]
+    .sort((a: any, b: any) => (b.count || 0) - (a.count || 0))
+    .map((c: any) => ({
+      rawCategory: c.category,
+      label: String(c.category || "")
+        .toLowerCase()
+        .replace(/_/g, " ")
+        .replace(/\b\w/g, (m) => m.toUpperCase()),
+      count: Number(c.count) || 0,
+      percentage: Number(c.percentage) || 0,
+    }));
+
+  const statusChartData = [
+    { label: "In use", count: inUse, color: CHART_COLORS.blue, filter: "IN_USE" },
+    { label: "Available", count: available, color: CHART_COLORS.forest, filter: "AVAILABLE" },
+    { label: "Maintenance", count: maintenance, color: CHART_COLORS.amber, filter: "MAINTENANCE" },
+    { label: "Missing", count: missing, color: CHART_COLORS.crimson, filter: "MISSING" },
+    { label: "Disposed", count: disposed, color: "#A3A3A3", filter: "DISPOSED" },
+  ];
+
+  const conditionChartData = [
+    { label: "Excellent", count: conditionMap.EXCELLENT || 0, color: CONDITION_COLORS.EXCELLENT },
+    { label: "Good", count: conditionMap.GOOD || 0, color: CONDITION_COLORS.GOOD },
+    { label: "Fair", count: conditionMap.FAIR || 0, color: CONDITION_COLORS.FAIR },
+    { label: "Poor", count: conditionMap.POOR || 0, color: CONDITION_COLORS.POOR },
+    { label: "Damaged", count: conditionMap.DAMAGED || 0, color: CONDITION_COLORS.DAMAGED },
+  ];
+
+  const capex = Number(safeStats.totalPurchaseCost) || 0;
+  const nbv = Number(safeStats.totalNetBookValue) || 0;
+  const depreciationWriteDown = Math.max(0, capex - nbv);
+  const residualPct = capex > 0 ? ((nbv / capex) * 100).toFixed(1) : "0.0";
+  const residualWidthPct = capex > 0 ? Math.min(100, Math.round((nbv / capex) * 100)) : 0;
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-150">
-      {/* Scope Indicator */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-1 border-b border-slate-200">
-        <div className="flex items-center gap-2 text-xs text-slate-500">
-          <Building2 className="w-4 h-4 text-brand-600" />
-          <span className="font-semibold text-slate-800">Executive Scope:</span>
-          <span className="px-2.5 py-0.5 rounded-full bg-slate-200/80 text-slate-800 font-bold text-[11px]">
-            {selectedCompanyName}
-          </span>
-        </div>
-        <span className="text-[11px] text-slate-400">
-          Real-time PostgreSQL aggregates • High-level overview
-        </span>
-      </div>
-
-      {/* 1. Primary Executive KPI Grid */}
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4">
-        {/* Total Assets */}
+    <div className="flex flex-col gap-5">
+      {/* 1. Asymmetric Primary Row: Fleet Summary (7) + Capital Valuation (5) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
         <div
-          onClick={() => onNavigateToInventory({ status: "ALL" })}
-          className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs hover:border-slate-300 transition-all cursor-pointer group"
+          className={`${
+            permissions.canViewFinancials ? "lg:col-span-7" : "lg:col-span-12"
+          } bg-white rounded-lg border border-[#E5E5E5] p-5 flex flex-col justify-between gap-5`}
         >
-          <div className="flex items-center justify-between text-slate-500">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-              Total Assets
+          <div className="flex items-start justify-between gap-3">
+            <h2 className="text-[15px] leading-[22px] tracking-[-0.01em] font-semibold text-[#171717]">
+              Fleet summary
+            </h2>
+            <span className="px-2.5 py-0.5 rounded-full bg-[#EBF9F4] text-[#097350] text-xs font-mono font-medium tabular-nums shrink-0">
+              {utilizationRate}% deployed
             </span>
-            <div className="p-1.5 bg-slate-100 rounded-lg group-hover:bg-slate-200 transition-colors">
-              <Package className="w-4 h-4 text-slate-700" />
-            </div>
           </div>
-          <div className="mt-2 flex items-baseline gap-1.5">
-            <span className="text-2xl font-extrabold text-slate-900 tracking-tight">{total}</span>
-            <span className="text-[11px] text-slate-400 font-medium">Devices</span>
-          </div>
+
+          <button
+            type="button"
+            onClick={() => onNavigateToInventory({ status: "ALL" })}
+            className="text-left group flex items-baseline gap-3 self-start"
+          >
+            <span className="text-[36px] leading-[42px] tracking-[-0.02em] font-semibold font-mono tabular-nums text-[#171717] group-hover:text-[#5B0017] transition-colors duration-150">
+              {total}
+            </span>
+            <span className="text-[13px] text-[#525252]">Total tracked assets</span>
+          </button>
+
+          <dl className="pt-4 border-t border-[#F0F0F0] grid grid-cols-3 sm:grid-cols-6 gap-2">
+            <button
+              type="button"
+              onClick={() => onNavigateToInventory({ status: "IN_USE" })}
+              className="text-left hover:bg-[#F5F5F5] rounded-md p-2 -m-2 transition-colors duration-150"
+            >
+              <dt className="text-xs font-semibold text-[#171717]">In use</dt>
+              <dd className="mt-1 text-[20px] leading-[26px] font-semibold font-mono tabular-nums text-[#3C61BE]">
+                {inUse}
+              </dd>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigateToInventory({ status: "AVAILABLE" })}
+              className="text-left hover:bg-[#F5F5F5] rounded-md p-2 -m-2 transition-colors duration-150"
+            >
+              <dt className="text-xs font-semibold text-[#171717]">Available</dt>
+              <dd className="mt-1 text-[20px] leading-[26px] font-semibold font-mono tabular-nums text-[#097350]">
+                {available}
+              </dd>
+            </button>
+
+            <button
+              type="button"
+              onClick={onNavigateToMaintenance}
+              className="text-left hover:bg-[#F5F5F5] rounded-md p-2 -m-2 transition-colors duration-150"
+            >
+              <dt className="text-xs font-semibold text-[#171717]">Maintenance</dt>
+              <dd
+                className={`mt-1 text-[20px] leading-[26px] font-semibold font-mono tabular-nums ${
+                  maintenance > 0 ? "text-[#B45309]" : "text-[#171717]"
+                }`}
+              >
+                {maintenance}
+              </dd>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigateToInventory({ status: "MISSING" })}
+              className="text-left hover:bg-[#F5F5F5] rounded-md p-2 -m-2 transition-colors duration-150"
+            >
+              <dt className="text-xs font-semibold text-[#171717]">Missing</dt>
+              <dd
+                className={`mt-1 text-[20px] leading-[26px] font-semibold font-mono tabular-nums ${
+                  missing > 0 ? "text-[#E51227]" : "text-[#171717]"
+                }`}
+              >
+                {missing}
+              </dd>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigateToInventory({ status: "DISPOSED" })}
+              className="text-left hover:bg-[#F5F5F5] rounded-md p-2 -m-2 transition-colors duration-150"
+            >
+              <dt className="text-xs font-semibold text-[#171717]">Disposed</dt>
+              <dd className="mt-1 text-[20px] leading-[26px] font-semibold font-mono tabular-nums text-[#737373]">
+                {disposed}
+              </dd>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigateToInventory({ needsAttention: true })}
+              className="text-left hover:bg-[#F5F5F5] rounded-md p-2 -m-2 transition-colors duration-150"
+            >
+              <dt className="text-xs font-semibold text-[#171717]">Attention</dt>
+              <dd
+                className={`mt-1 text-[20px] leading-[26px] font-semibold font-mono tabular-nums ${
+                  requiringAttention > 0 ? "text-[#E51227]" : "text-[#171717]"
+                }`}
+              >
+                {requiringAttention}
+              </dd>
+            </button>
+          </dl>
         </div>
 
-        {/* Assets In Use */}
-        <div
-          onClick={() => onNavigateToInventory({ status: "IN_USE" })}
-          className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs hover:border-emerald-300 transition-all cursor-pointer group"
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-800">
-              In Use
-            </span>
-            <div className="p-1.5 bg-emerald-50 rounded-lg group-hover:bg-emerald-100 transition-colors">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-            </div>
-          </div>
-          <div className="mt-2 flex items-baseline gap-1.5">
-            <span className="text-2xl font-extrabold text-emerald-700 tracking-tight">{inUse}</span>
-            <span className="text-[11px] text-emerald-600 font-semibold">{utilizationRate}%</span>
-          </div>
-        </div>
+        {permissions.canViewFinancials && (
+          <div className="lg:col-span-5 bg-white rounded-lg border border-[#E5E5E5] p-5 flex flex-col justify-between gap-4">
+            <h2 className="text-[15px] leading-[22px] tracking-[-0.01em] font-semibold text-[#171717]">
+              Capital valuation
+            </h2>
 
-        {/* Available Assets */}
-        <div
-          onClick={() => onNavigateToInventory({ status: "AVAILABLE" })}
-          className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs hover:border-blue-300 transition-all cursor-pointer group"
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-blue-800">
-              Available
-            </span>
-            <div className="p-1.5 bg-blue-50 rounded-lg group-hover:bg-blue-100 transition-colors">
-              <Box className="w-4 h-4 text-blue-600" />
-            </div>
-          </div>
-          <div className="mt-2 flex items-baseline gap-1.5">
-            <span className="text-2xl font-extrabold text-blue-700 tracking-tight">{available}</span>
-            <span className="text-[11px] text-blue-500 font-medium">In Storage</span>
-          </div>
-        </div>
-
-        {/* Maintenance */}
-        <div
-          onClick={onNavigateToMaintenance}
-          className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs hover:border-amber-300 transition-all cursor-pointer group"
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-amber-800">
-              Maintenance
-            </span>
-            <div className="p-1.5 bg-amber-50 rounded-lg group-hover:bg-amber-100 transition-colors">
-              <Wrench className="w-4 h-4 text-amber-600" />
-            </div>
-          </div>
-          <div className="mt-2 flex items-baseline gap-1.5">
-            <span className="text-2xl font-extrabold text-amber-700 tracking-tight">{maintenance}</span>
-            <span className="text-[11px] text-amber-600 font-medium">Under Repair</span>
-          </div>
-        </div>
-
-        {/* Assets Requiring Attention */}
-        <div
-          onClick={() => onNavigateToInventory({ needsAttention: true })}
-          className={`p-4 rounded-xl border transition-all cursor-pointer group ${
-            requiringAttention > 0
-              ? "bg-rose-50/70 border-rose-200 hover:border-rose-300"
-              : "bg-white border-slate-200 hover:border-slate-300"
-          }`}
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-rose-800">
-              Need Attention
-            </span>
-            <div className="p-1.5 bg-rose-100/80 rounded-lg group-hover:bg-rose-200 transition-colors">
-              <AlertTriangle className="w-4 h-4 text-rose-600" />
-            </div>
-          </div>
-          <div className="mt-2 flex items-baseline gap-1.5">
-            <span className="text-2xl font-extrabold text-rose-700 tracking-tight">
-              {requiringAttention}
-            </span>
-            <span className="text-[11px] text-rose-600 font-medium">Distinct</span>
-          </div>
-          <span className="text-[10px] text-rose-500 font-medium block truncate mt-0.5">
-            {totalAttentionIssues} issues (deduplicated)
-          </span>
-        </div>
-
-        {/* Utilization Rate */}
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
-          <div className="flex items-center justify-between text-slate-500">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-brand-800">
-              Utilization
-            </span>
-            <div className="p-1.5 bg-brand-50 rounded-lg">
-              <Percent className="w-4 h-4 text-brand-600" />
-            </div>
-          </div>
-          <div className="mt-2 flex items-baseline gap-1.5">
-            <span className="text-2xl font-extrabold text-brand-700 tracking-tight">
-              {utilizationRate}%
-            </span>
-            <span className="text-[11px] text-brand-600 font-medium">Deployed</span>
-          </div>
-        </div>
-      </div>
-
-      {/* 2. Financial Valuation Banner (Strictly Role-Restricted) */}
-      {permissions.canViewFinancials && (
-        <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white rounded-2xl p-5 sm:p-6 shadow-sm border border-indigo-950 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
-          <div className="flex items-center gap-3.5">
-            <div className="p-3 bg-white/10 rounded-xl backdrop-blur-sm border border-white/10">
-              <Coins className="w-6 h-6 text-indigo-300" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h3 className="font-bold text-sm tracking-wide text-white uppercase">
-                  Corporate Asset Capital & Valuation
-                </h3>
-                <span className="bg-indigo-500/30 text-indigo-200 text-[10px] font-semibold px-2 py-0.5 rounded border border-indigo-400/20">
-                  {currentRole}
+            <div className="flex flex-col gap-3">
+              <div className="flex items-baseline justify-between gap-3">
+                <span className="text-[13px] text-[#525252]">Acquisition cost</span>
+                <span className="text-[20px] leading-[26px] font-semibold font-mono tabular-nums text-[#171717]">
+                  {safeStats.totalPurchaseCost !== null ? formatFullIDR(safeStats.totalPurchaseCost) : "—"}
                 </span>
               </div>
-              <p className="text-xs text-indigo-200/80 mt-0.5">
-                Financial summary calculated from straight-line depreciation for {selectedCompanyName}
-              </p>
-            </div>
-          </div>
 
-          <div className="flex items-center gap-8 sm:gap-12 divide-x divide-white/10 w-full md:w-auto justify-between md:justify-end">
-            <div>
-              <span className="text-[11px] uppercase tracking-wider font-semibold text-indigo-200 block">
-                Total Acquisition Cost
-              </span>
-              <span className="text-xl sm:text-2xl font-extrabold text-white tracking-tight">
-                {formatCurrency(safeStats.totalPurchaseCost)}
-              </span>
-            </div>
+              <div className="flex items-baseline justify-between gap-3">
+                <span className="text-[13px] text-[#525252]">Net book value</span>
+                <span className="text-[20px] leading-[26px] font-semibold font-mono tabular-nums text-[#5B0017]">
+                  {safeStats.totalNetBookValue !== null ? formatFullIDR(safeStats.totalNetBookValue) : "—"}
+                </span>
+              </div>
 
-            <div className="pl-8 sm:pl-12">
-              <span className="text-[11px] uppercase tracking-wider font-semibold text-emerald-300 block">
-                Net Book Value (NBV)
-              </span>
-              <span className="text-xl sm:text-2xl font-extrabold text-emerald-400 tracking-tight">
-                {formatCurrency(safeStats.totalNetBookValue)}
-              </span>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* 3. Executive Visual Analytics (Company Donut + Category Bars) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        {/* Assets by Company (Donut Chart) */}
-        <div className="lg:col-span-5 bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs space-y-4">
-          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800 flex items-center gap-2">
-              <PieChart className="w-4 h-4 text-brand-600" />
-              <span>Asset Distribution by Entity</span>
-            </h3>
-            <span className="text-[11px] text-slate-400">{companyData.length} Entities</span>
-          </div>
-
-          <div className="flex flex-col sm:flex-row items-center justify-around gap-6 pt-2">
-            {/* SVG Donut */}
-            <div className="relative w-36 h-36 shrink-0">
-              <svg viewBox="0 0 42 42" className="w-full h-full transform -rotate-90">
-                <circle cx="21" cy="21" r="15.91549430918954" fill="transparent" stroke="#f1f5f9" strokeWidth="6" />
-                {donutSegments.map((seg, idx) => (
-                  <circle
-                    key={idx}
-                    cx="21"
-                    cy="21"
-                    r="15.91549430918954"
-                    fill="transparent"
-                    stroke={seg.color}
-                    strokeWidth="6"
-                    strokeDasharray={seg.strokeDasharray}
-                    strokeDashoffset={seg.strokeDashoffset}
-                    className="transition-all duration-500"
-                  />
-                ))}
-              </svg>
-              <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none text-center">
-                <span className="text-xl font-extrabold text-slate-900 leading-none">{total}</span>
-                <span className="text-[10px] text-slate-400 font-semibold uppercase mt-0.5">Assets</span>
+              <div className="flex items-baseline justify-between gap-3">
+                <span className="text-[13px] text-[#525252]">Accumulated depreciation</span>
+                <span className="text-sm font-semibold font-mono tabular-nums text-[#737373]">
+                  {safeStats.totalPurchaseCost !== null ? formatFullIDR(depreciationWriteDown) : "—"}
+                </span>
               </div>
             </div>
 
-            {/* Donut Legend */}
-            <div className="space-y-2.5 w-full max-w-xs">
-              {companyData.map((c) => (
-                <div key={c.code} className="flex items-center justify-between text-xs">
-                  <div className="flex items-center gap-2">
-                    <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: c.color }} />
-                    <span className="font-bold text-slate-800">{c.code}</span>
-                  </div>
-                  <div className="flex items-center gap-2 font-mono">
-                    <span className="font-semibold text-slate-700">{c.count}</span>
-                    <span className="text-[11px] text-slate-400">({c.percentage}%)</span>
+            <div className="pt-3 border-t border-[#F0F0F0] flex flex-col gap-2">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-medium text-[#525252]">Book value retention</span>
+                <span className="text-sm font-semibold font-mono tabular-nums text-[#5B0017]">
+                  {capex > 0 ? `${residualPct}%` : "—"}
+                </span>
+              </div>
+              <div className="w-full bg-[#F5F5F5] rounded-full h-2 overflow-hidden">
+                <div
+                  className="bg-[#5B0017] h-2 rounded-full transition-[width] duration-200"
+                  style={{ width: `${residualWidthPct}%` }}
+                />
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* 2. Primary Recharts Analytics: Hardware by Category (7) + Distribution by Entity (5) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+        <div className="lg:col-span-7 bg-white rounded-lg border border-[#E5E5E5] p-5 flex flex-col gap-4">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-[15px] leading-[22px] tracking-[-0.01em] font-semibold text-[#171717]">
+              Hardware by category
+            </h2>
+          </div>
+
+          {categoryChartData.length === 0 ? (
+            <div className="h-[240px] flex items-center justify-center text-xs text-[#737373]">
+              No hardware registered in this scope
+            </div>
+          ) : (
+            <div className="h-[240px] w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart
+                  data={categoryChartData}
+                  layout="vertical"
+                  margin={{ top: 8, right: 36, left: 4, bottom: 4 }}
+                >
+                  <CartesianGrid stroke="#F0F0F0" strokeDasharray="2 3" horizontal={false} />
+                  <XAxis
+                    type="number"
+                    allowDecimals={false}
+                    axisLine={{ stroke: "#E5E5E5" }}
+                    tickLine={false}
+                    tick={{ fill: "#737373", fontSize: 11, fontFamily: '"IBM Plex Sans", sans-serif' }}
+                  />
+                  <YAxis
+                    type="category"
+                    dataKey="label"
+                    width={118}
+                    axisLine={{ stroke: "#E5E5E5" }}
+                    tickLine={false}
+                    tick={{ fill: "#525252", fontSize: 12 }}
+                  />
+                  <Tooltip
+                    cursor={{ fill: "#F5F5F5" }}
+                    content={<ChartTooltip valueFormatter={(v) => `${v} units`} />}
+                  />
+                  <Bar
+                    dataKey="count"
+                    name="Assets"
+                    radius={[0, 4, 4, 0]}
+                    barSize={18}
+                    isAnimationActive={false}
+                    onClick={(data: any) => {
+                      if (data?.rawCategory) {
+                        onNavigateToInventory({ category: data.rawCategory });
+                      }
+                    }}
+                    className="cursor-pointer"
+                  >
+                    {categoryChartData.map((entry: any, idx: number) => (
+                      <Cell
+                        key={idx}
+                        fill={getCategoryColor(entry.rawCategory)}
+                      />
+                    ))}
+                    <LabelList
+                      dataKey="count"
+                      position="right"
+                      style={{
+                        fill: "#525252",
+                        fontSize: 11,
+                        fontWeight: 500,
+                        fontFamily: '"IBM Plex Sans", sans-serif',
+                      }}
+                    />
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </div>
+
+        <div className="lg:col-span-5 bg-white rounded-lg border border-[#E5E5E5] p-5 flex flex-col justify-between gap-4">
+          <h2 className="text-[15px] leading-[22px] tracking-[-0.01em] font-semibold text-[#171717]">
+            Distribution by entity
+          </h2>
+
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-5 my-auto">
+            <div className="w-44 h-44 shrink-0 relative">
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie
+                    data={companyData.filter((c: any) => c.count > 0)}
+                    dataKey="count"
+                    nameKey="code"
+                    cx="50%"
+                    cy="50%"
+                    innerRadius={56}
+                    outerRadius={78}
+                    paddingAngle={2}
+                    stroke="#FFFFFF"
+                    strokeWidth={2}
+                    isAnimationActive={false}
+                  >
+                    {companyData
+                      .filter((c: any) => c.count > 0)
+                      .map((entry: any) => (
+                        <Cell key={entry.code} fill={entry.color} />
+                      ))}
+                  </Pie>
+                  <Tooltip
+                    content={
+                      <ChartTooltip
+                        valueFormatter={(v) =>
+                          `${v} (${total > 0 ? Math.round((v / total) * 100) : 0}%)`
+                        }
+                      />
+                    }
+                  />
+                </PieChart>
+              </ResponsiveContainer>
+              <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                <span className="text-[22px] leading-[26px] font-semibold font-mono tabular-nums text-[#171717]">
+                  {total}
+                </span>
+                <span className="text-xs text-[#737373]">Assets</span>
+              </div>
+            </div>
+
+            <div className="w-full flex-1 divide-y divide-[#F0F0F0]">
+              {companyData.map((c: any) => (
+                <div key={c.code} className="py-2 flex items-center justify-between text-xs">
+                  <EntityBadge code={c.code} size="sm" />
+                  <div className="flex items-center gap-2 font-mono tabular-nums">
+                    <span className="text-sm font-semibold text-[#171717]">{c.count}</span>
+                    <span className="text-xs text-[#737373] w-10 text-right">{c.percentage}%</span>
                   </div>
                 </div>
               ))}
             </div>
           </div>
         </div>
+      </div>
 
-        {/* Assets by Category (Horizontal Bar Distribution) */}
-        <div className="lg:col-span-7 bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs space-y-4">
-          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800 flex items-center gap-2">
-              <Layers className="w-4 h-4 text-brand-600" />
-              <span>Hardware Allocation by Category</span>
-            </h3>
-            <span className="text-[11px] text-slate-400">Real counts</span>
+      {/* 3. Secondary Recharts Analytics: Asset Status (6) + Physical Condition (6) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+        <div className="lg:col-span-6 bg-white rounded-lg border border-[#E5E5E5] p-5 flex flex-col justify-between gap-4">
+          <h2 className="text-[15px] leading-[22px] tracking-[-0.01em] font-semibold text-[#171717]">
+            Asset status distribution
+          </h2>
+
+          <div className="h-[220px] w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart
+                data={statusChartData}
+                margin={{ top: 12, right: 12, left: 0, bottom: 4 }}
+              >
+                <CartesianGrid stroke="#F0F0F0" strokeDasharray="2 3" vertical={false} />
+                <XAxis
+                  dataKey="label"
+                  axisLine={{ stroke: "#E5E5E5" }}
+                  tickLine={false}
+                  tick={{ fill: "#525252", fontSize: 12 }}
+                />
+                <YAxis
+                  allowDecimals={false}
+                  width={36}
+                  axisLine={{ stroke: "#E5E5E5" }}
+                  tickLine={false}
+                  tick={{ fill: "#737373", fontSize: 11, fontFamily: '"IBM Plex Sans", sans-serif' }}
+                />
+                <Tooltip
+                  cursor={{ fill: "#F5F5F5" }}
+                  content={<ChartTooltip valueFormatter={(v) => `${v} assets`} />}
+                />
+                <Bar
+                  dataKey="count"
+                  name="Assets"
+                  radius={[4, 4, 0, 0]}
+                  barSize={30}
+                  isAnimationActive={false}
+                  onClick={(data: any) => {
+                    if (data?.filter) {
+                      onNavigateToInventory({ status: data.filter });
+                    }
+                  }}
+                  className="cursor-pointer"
+                >
+                  {statusChartData.map((entry, idx) => (
+                    <Cell key={idx} fill={entry.color} />
+                  ))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+
+        <div className="lg:col-span-6 bg-white rounded-lg border border-[#E5E5E5] p-5 flex flex-col justify-between gap-4">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-[15px] leading-[22px] tracking-[-0.01em] font-semibold text-[#171717]">
+              Physical condition breakdown
+            </h2>
+            {poorOrDamaged > 0 && (
+              <span className="text-xs font-mono tabular-nums text-[#737373]">
+                {poorOrDamaged} poor or damaged
+              </span>
+            )}
           </div>
 
-          <div className="space-y-3 pt-1">
-            {(safeStats.byCategory || []).length === 0 ? (
-              <div className="py-8 text-center text-slate-400">
-                <Layers className="w-8 h-8 mx-auto text-slate-300 stroke-1" />
-                <p className="mt-2 text-xs font-semibold text-slate-600">No hardware registered yet</p>
-                <p className="text-[11px] text-slate-400 mt-0.5">
-                  Import or add hardware assets to populate category allocation metrics.
-                </p>
-              </div>
-            ) : (
-              (safeStats.byCategory || []).map((cat: any) => (
-                <div key={cat.category} className="space-y-1">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-semibold text-slate-700 capitalize">
-                      {cat.category.toLowerCase().replace("_", " ")}
-                    </span>
-                    <div className="flex items-center gap-1.5 font-mono">
-                      <span className="font-bold text-slate-900">{cat.count}</span>
-                      <span className="text-[11px] text-slate-400">({getDisplayPercentage(cat.count, total)})</span>
-                    </div>
-                  </div>
-                  <div className="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
-                    <div
-                      className="bg-brand-600 h-2 rounded-full transition-all duration-500"
-                      style={{ width: `${cat.percentage}%` }}
-                    />
-                  </div>
-                </div>
-              ))
-            )}
+          <div className="h-[220px] w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart
+                data={conditionChartData}
+                layout="vertical"
+                margin={{ top: 8, right: 36, left: 4, bottom: 4 }}
+              >
+                <CartesianGrid stroke="#F0F0F0" strokeDasharray="2 3" horizontal={false} />
+                <XAxis
+                  type="number"
+                  allowDecimals={false}
+                  axisLine={{ stroke: "#E5E5E5" }}
+                  tickLine={false}
+                  tick={{ fill: "#737373", fontSize: 11, fontFamily: '"IBM Plex Sans", sans-serif' }}
+                />
+                <YAxis
+                  type="category"
+                  dataKey="label"
+                  width={76}
+                  axisLine={{ stroke: "#E5E5E5" }}
+                  tickLine={false}
+                  tick={{ fill: "#525252", fontSize: 12 }}
+                />
+                <Tooltip
+                  cursor={{ fill: "#F5F5F5" }}
+                  content={<ChartTooltip valueFormatter={(v) => `${v} units`} />}
+                />
+                <Bar
+                  dataKey="count"
+                  name="Assets"
+                  radius={[0, 4, 4, 0]}
+                  barSize={18}
+                  isAnimationActive={false}
+                >
+                  {conditionChartData.map((entry, idx) => (
+                    <Cell key={idx} fill={entry.color} />
+                  ))}
+                  <LabelList
+                    dataKey="count"
+                    position="right"
+                    style={{
+                      fill: "#525252",
+                      fontSize: 11,
+                      fontWeight: 500,
+                      fontFamily: '"IBM Plex Sans", sans-serif',
+                    }}
+                  />
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
           </div>
         </div>
       </div>
 
-      {/* 4. Management Insights & Attention Summary */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        {/* Factual Executive Insights */}
-        <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs space-y-4">
-          <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
-            <Info className="w-4 h-4 text-brand-600 shrink-0" />
-            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">
-              Management Intelligence & Factual Observations
-            </h3>
-          </div>
-          <ul className="space-y-2.5">
-            {insights.map((item, idx) => (
-              <li key={idx} className="flex items-start gap-2.5 text-xs text-slate-700 leading-relaxed">
-                <span className="w-1.5 h-1.5 rounded-full bg-brand-500 mt-1.5 shrink-0" />
-                <span>{item}</span>
-              </li>
-            ))}
-          </ul>
+      {/* 4. Attention Queue */}
+      <div className="bg-white rounded-lg border border-[#E5E5E5] overflow-hidden">
+        <div className="px-5 py-4 border-b border-[#E5E5E5] flex items-center justify-between gap-3">
+          <h2 className="text-[15px] leading-[22px] tracking-[-0.01em] font-semibold text-[#171717]">
+            Attention queue
+          </h2>
+          <span className="text-xs font-mono tabular-nums text-[#737373]">
+            {requiringAttention} assets
+          </span>
         </div>
 
-        {/* Management Attention & Actionable Discrepancies */}
-        <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs space-y-4">
-          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-            <div className="flex items-center gap-2">
-              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
-              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">
-                Action Items Requiring Attention
-              </h3>
-            </div>
-            <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-200">
-              {requiringAttention} Distinct Assets ({totalAttentionIssues} issues)
-            </span>
+        {requiringAttention === 0 ? (
+          <div className="px-5 py-4 flex items-center gap-2.5 text-[13px] text-[#525252]">
+            <Icon name="circle-check" size="md" decorative className="text-[#097350]" />
+            <span>No duplicate tags, missing serial numbers, or maintenance flags in this scope.</span>
           </div>
-
-          <div className="space-y-2.5">
-            {requiringAttention === 0 ? (
-              <div className="p-4 bg-emerald-50/70 border border-emerald-200 rounded-xl flex items-center gap-3 text-xs">
-                <div className="p-2 bg-emerald-100 rounded-lg text-emerald-700 shrink-0">
-                  <CheckCircle2 className="w-5 h-5 text-emerald-600" />
-                </div>
-                <div>
-                  <span className="font-bold text-emerald-950 block">Hardware Fleet Healthy & Accounted For</span>
-                  <span className="text-emerald-700 text-[11px]">
-                    Zero duplicate tags, missing serial numbers, or unresolved maintenance flags in this scope.
+        ) : (
+          <div className="divide-y divide-[#F0F0F0]">
+            {maintenance > 0 && (
+              <div className="px-5 py-3 hover:bg-[#F5F5F5] transition-colors duration-150 flex items-center justify-between gap-4">
+                <span className="text-sm text-[#171717]">Hardware in maintenance</span>
+                <div className="flex items-center gap-6 shrink-0">
+                  <span className="text-sm font-semibold font-mono tabular-nums text-[#B45309]">
+                    {maintenance}
                   </span>
+                  <button
+                    type="button"
+                    onClick={onNavigateToMaintenance}
+                    className="text-[13px] font-medium text-[#5B0017] hover:text-[#881237] transition-colors duration-150"
+                  >
+                    View maintenance
+                  </button>
                 </div>
               </div>
-            ) : (
-              <>
-                {maintenance > 0 && (
-                  <div className="p-3 bg-amber-50/70 border border-amber-200 rounded-xl flex items-center justify-between text-xs">
-                    <div>
-                      <span className="font-bold text-amber-950 block">Hardware in Maintenance Queue</span>
-                      <span className="text-amber-800 text-[11px]">
-                        {maintenance} asset{maintenance > 1 ? "s" : ""} undergoing repair or diagnostics
-                      </span>
-                    </div>
-                    <button
-                      onClick={onNavigateToMaintenance}
-                      className="text-amber-900 hover:text-amber-950 font-bold text-xs flex items-center gap-1 transition-colors"
-                    >
-                      <span>View</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                )}
+            )}
 
-                {duplicateTags > 0 && (
-                  <div className="p-3 bg-rose-50/70 border border-rose-200 rounded-xl flex items-center justify-between text-xs">
-                    <div>
-                      <span className="font-bold text-rose-950 block">Duplicate Asset Tag Review</span>
-                      <span className="text-rose-800 text-[11px]">
-                        {duplicateTags} record{duplicateTags > 1 ? "s" : ""} flagged from legacy spreadsheet imports
-                      </span>
-                    </div>
-                    <button
-                      onClick={() => onNavigateToInventory({ duplicateOnly: true })}
-                      className="text-rose-900 hover:text-rose-950 font-bold text-xs flex items-center gap-1 transition-colors"
-                    >
-                      <span>Review</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                )}
+            {duplicateTags > 0 && (
+              <div className="px-5 py-3 hover:bg-[#F5F5F5] transition-colors duration-150 flex items-center justify-between gap-4">
+                <span className="text-sm text-[#171717]">Duplicate asset tags</span>
+                <div className="flex items-center gap-6 shrink-0">
+                  <span className="text-sm font-semibold font-mono tabular-nums text-[#E51227]">
+                    {duplicateTags}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onNavigateToInventory({ duplicateOnly: true })}
+                    className="text-[13px] font-medium text-[#5B0017] hover:text-[#881237] transition-colors duration-150"
+                  >
+                    Review duplicates
+                  </button>
+                </div>
+              </div>
+            )}
 
-                {missingSerials > 0 && (
-                  <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between text-xs">
-                    <div>
-                      <span className="font-bold text-slate-800 block">Missing Hardware Serial Numbers</span>
-                      <span className="text-slate-600 text-[11px]">
-                        {missingSerials} asset{missingSerials > 1 ? "s" : ""} pending physical S/N verification
-                      </span>
-                    </div>
-                    <button
-                      onClick={() => onNavigateToInventory()}
-                      className="text-slate-700 hover:text-slate-900 font-bold text-xs flex items-center gap-1 transition-colors"
-                    >
-                      <span>Audit</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                )}
-              </>
+            {missingSerials > 0 && (
+              <div className="px-5 py-3 hover:bg-[#F5F5F5] transition-colors duration-150 flex items-center justify-between gap-4">
+                <span className="text-sm text-[#171717]">Missing serial numbers</span>
+                <div className="flex items-center gap-6 shrink-0">
+                  <span className="text-sm font-semibold font-mono tabular-nums text-[#B45309]">
+                    {missingSerials}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onNavigateToInventory({ needsAttention: true })}
+                    className="text-[13px] font-medium text-[#5B0017] hover:text-[#881237] transition-colors duration-150"
+                  >
+                    Update serials
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {missing > 0 && (
+              <div className="px-5 py-3 hover:bg-[#F5F5F5] transition-colors duration-150 flex items-center justify-between gap-4">
+                <span className="text-sm text-[#171717]">Missing assets</span>
+                <div className="flex items-center gap-6 shrink-0">
+                  <span className="text-sm font-semibold font-mono tabular-nums text-[#E51227]">
+                    {missing}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onNavigateToInventory({ status: "MISSING" })}
+                    className="text-[13px] font-medium text-[#5B0017] hover:text-[#881237] transition-colors duration-150"
+                  >
+                    Inspect missing
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {poorOrDamaged > 0 && (
+              <div className="px-5 py-3 hover:bg-[#F5F5F5] transition-colors duration-150 flex items-center justify-between gap-4">
+                <span className="text-sm text-[#171717]">Poor or damaged hardware</span>
+                <div className="flex items-center gap-6 shrink-0">
+                  <span className="text-sm font-semibold font-mono tabular-nums text-[#C2410C]">
+                    {poorOrDamaged}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onNavigateToInventory({ needsAttention: true })}
+                    className="text-[13px] font-medium text-[#5B0017] hover:text-[#881237] transition-colors duration-150"
+                  >
+                    Review condition
+                  </button>
+                </div>
+              </div>
             )}
           </div>
-        </div>
+        )}
       </div>
     </div>
   );
 }
-

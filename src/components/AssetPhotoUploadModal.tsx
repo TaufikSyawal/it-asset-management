@@ -15,6 +15,7 @@ import {
   Info,
 } from "lucide-react";
 import { CATEGORY_LABELS } from "./AssetPhotoGallery";
+import { Select } from "@/components/ui/Select";
 
 interface AssetPhotoUploadModalProps {
   isOpen: boolean;
@@ -277,21 +278,20 @@ export default function AssetPhotoUploadModal({
             <label className="block text-xs font-semibold text-slate-700 mb-1">
               Photo Category *
             </label>
-            <select
+            <Select
               value={category}
-              onChange={(e) => {
-                const newCat = e.target.value as PhotoCategory;
+              onValueChange={(val) => {
+                const newCat = val as PhotoCategory;
                 setCategory(newCat);
                 if (newCat === "MAIN_PHOTO") setIsPrimary(true);
               }}
-              className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-medium focus:ring-2 focus:ring-brand-500 focus:outline-hidden"
-            >
-              {Object.entries(CATEGORY_LABELS).map(([catKey, label]) => (
-                <option key={catKey} value={catKey}>
-                  {label}
-                </option>
-              ))}
-            </select>
+              aria-label="Photo category"
+              className="w-full"
+              options={Object.entries(CATEGORY_LABELS).map(([catKey, label]) => ({
+                value: catKey,
+                label,
+              }))}
+            />
           </div>
 
           {/* Description */}

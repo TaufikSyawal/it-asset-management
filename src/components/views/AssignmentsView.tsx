@@ -2,6 +2,8 @@
 
 import React, { useState } from "react";
 import { ArrowRightLeft, UserCheck, CornerDownLeft, RefreshCw, FileText, Calendar, Search } from "lucide-react";
+import { Select } from "@/components/ui/Select";
+import { EntityBadge } from "@/components/ui/EntityBadge";
 import { CompanyDTO } from "@/types";
 
 interface AssignmentsViewProps {
@@ -61,17 +63,20 @@ export default function AssignmentsView({ stats, companies = [], onViewAssetDeta
 
         <div className="flex items-center gap-2">
           {/* Action Filter */}
-          <select
+          <Select
+            size="compact"
             value={filterType}
-            onChange={(e) => setFilterType(e.target.value)}
-            className="px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 focus:outline-hidden focus:ring-2 focus:ring-brand-500 shadow-2xs cursor-pointer"
-          >
-            <option value="ALL">All Actions</option>
-            <option value="ASSIGN">Assignments</option>
-            <option value="TRANSFER">Transfers</option>
-            <option value="RETURN">Returns</option>
-            <option value="REPLACEMENT">Replacements</option>
-          </select>
+            onValueChange={setFilterType}
+            aria-label="Filter by action"
+            className="min-w-[140px]"
+            options={[
+              { value: "ALL", label: "All Actions" },
+              { value: "ASSIGN", label: "Assignments" },
+              { value: "TRANSFER", label: "Transfers" },
+              { value: "RETURN", label: "Returns" },
+              { value: "REPLACEMENT", label: "Replacements" },
+            ]}
+          />
 
           {/* Search */}
           <div className="relative w-48 sm:w-64">
@@ -145,23 +150,7 @@ export default function AssignmentsView({ stats, companies = [], onViewAssetDeta
                           item.asset?.company?.code ||
                           (item.asset?.companyId && companies.find((c) => c.id === item.asset?.companyId)?.code) ||
                           "-";
-                        return (
-                          <span
-                            className={`px-2 py-0.5 rounded text-[11px] font-bold border ${
-                              entityCode === "GMD"
-                                ? "bg-blue-50 text-blue-700 border-blue-200"
-                                : entityCode === "GMC"
-                                ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                                : entityCode === "TEL"
-                                ? "bg-amber-50 text-amber-700 border-amber-200"
-                                : entityCode === "RCI"
-                                ? "bg-purple-50 text-purple-700 border-purple-200"
-                                : "bg-slate-100 text-slate-800 border-slate-200"
-                            }`}
-                          >
-                            {entityCode}
-                          </span>
-                        );
+                        return <EntityBadge code={entityCode === "-" ? null : entityCode} size="sm" />;
                       })()}
                     </td>
                     <td className="py-3 px-4">

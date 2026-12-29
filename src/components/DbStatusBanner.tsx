@@ -1,73 +1,20 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { AlertTriangle, CheckCircle2, Cloud, Database, RefreshCw, Terminal, ExternalLink } from "lucide-react";
-import { isSupabaseConfigured, supabase } from "@/lib/supabase";
-
-interface HealthData {
-  connected: boolean;
-  type: "supabase" | "local";
-  error?: string;
-  isPaused?: boolean;
-}
+import { AlertTriangle, CheckCircle2, Cloud, Database, Terminal, ExternalLink } from "lucide-react";
+import { Icon } from "@/components/ui/Icon";
+import { checkDatabaseHealth, type DatabaseHealthStatus } from "@/services/healthService";
 
 export default function DbStatusBanner({ onRefresh }: { onRefresh?: () => void }) {
-  const [health, setHealth] = useState<HealthData | null>(null);
+  const [health, setHealth] = useState<DatabaseHealthStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [dismissed, setDismissed] = useState(false);
 
   const checkHealth = async () => {
     setLoading(true);
-
-    if (isSupabaseConfigured()) {
-      try {
-        const { error, status } = await supabase
-          .from("companies")
-          .select("id", { count: "exact", head: true });
-
-        if (error) {
-          const isPaused = status === 503 || error.message.toLowerCase().includes("paused");
-          setHealth({
-            connected: false,
-            type: "supabase",
-            error: error.message,
-            isPaused,
-          });
-        } else {
-          setHealth({
-            connected: true,
-            type: "supabase",
-          });
-        }
-      } catch (err: any) {
-        setHealth({
-          connected: false,
-          type: "supabase",
-          error: err.message,
-        });
-      } finally {
-        setLoading(false);
-      }
-      return;
-    }
-
-    // Local development mode check
     try {
-      const res = await fetch("/api/health");
-      const data = await res.json();
-      setHealth({
-        connected: data.connected && data.tablesReady,
-        type: "local",
-        error: data.error,
-      });
-    } catch (err: any) {
-      setHealth({
-        connected: false,
-        type: "local",
-        error: process.env.NODE_ENV === "production"
-          ? "Supabase environment variables (NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY) are not configured."
-          : err.message,
-      });
+      const result = await checkDatabaseHealth();
+      setHealth(result);
     } finally {
       setLoading(false);
     }
@@ -84,7 +31,7 @@ export default function DbStatusBanner({ onRefresh }: { onRefresh?: () => void }
     return (
       <div className="bg-emerald-50 border-b border-emerald-200 px-4 py-1 text-xs text-emerald-800 flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <span className="flex h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
+          <span className="flex h-2 w-2 rounded-full bg-emerald-500" />
           <span className="font-semibold">Supabase Cloud Connected</span>
           <span className="text-emerald-500">•</span>
           <span className="text-emerald-700">Managed PostgreSQL & Private Storage Active</span>
@@ -97,7 +44,7 @@ export default function DbStatusBanner({ onRefresh }: { onRefresh?: () => void }
           className="text-emerald-700 hover:text-emerald-900 flex items-center gap-1 font-medium text-xs transition-colors"
           title="Verify Supabase live connection"
         >
-          <RefreshCw className="w-3 h-3" /> Sync Status
+          <Icon name="refresh-cw" size="xs" decorative /> Sync Status
         </button>
       </div>
     );
@@ -120,7 +67,7 @@ export default function DbStatusBanner({ onRefresh }: { onRefresh?: () => void }
           }}
           className="text-slate-600 hover:text-slate-900 flex items-center gap-1 font-medium text-xs transition-colors"
         >
-          <RefreshCw className="w-3 h-3" /> Re-check
+          <Icon name="refresh-cw" size="xs" decorative /> Re-check
         </button>
       </div>
     );

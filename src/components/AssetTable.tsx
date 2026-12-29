@@ -26,6 +26,9 @@ import {
   User,
   MapPin,
 } from "lucide-react";
+import { TableRowsSkeleton } from "@/components/ui/Skeleton";
+import { Select } from "@/components/ui/Select";
+import { EntityBadge } from "@/components/ui/EntityBadge";
 
 interface AssetTableProps {
   assets: AssetDTO[];
@@ -191,33 +194,39 @@ export default function AssetTable({
         {/* Filters */}
         <div className="flex flex-wrap items-center gap-2">
           {/* Status Filter */}
-          <select
+          <Select
+            size="compact"
             value={statusFilter}
-            onChange={(e) => onStatusFilterChange(e.target.value)}
-            className="px-2.5 py-2 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-700 focus:outline-hidden focus:ring-2 focus:ring-brand-500 shadow-2xs cursor-pointer"
-          >
-            <option value="ALL">All Statuses</option>
-            <option value="IN_USE">In Use</option>
-            <option value="AVAILABLE">Available</option>
-            <option value="MAINTENANCE">Maintenance</option>
-            <option value="DISPOSED">Disposed</option>
-            <option value="ARCHIVED">Archived</option>
-          </select>
+            onValueChange={onStatusFilterChange}
+            aria-label="Filter by status"
+            className="min-w-[130px]"
+            options={[
+              { value: "ALL", label: "All Statuses" },
+              { value: "IN_USE", label: "In Use" },
+              { value: "AVAILABLE", label: "Available" },
+              { value: "MAINTENANCE", label: "Maintenance" },
+              { value: "DISPOSED", label: "Disposed" },
+              { value: "ARCHIVED", label: "Archived" },
+            ]}
+          />
 
           {/* Category Filter */}
-          <select
+          <Select
+            size="compact"
             value={categoryFilter}
-            onChange={(e) => onCategoryFilterChange(e.target.value)}
-            className="px-2.5 py-2 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-700 focus:outline-hidden focus:ring-2 focus:ring-brand-500 shadow-2xs cursor-pointer"
-          >
-            <option value="ALL">All Categories</option>
-            <option value="LAPTOP">Laptops</option>
-            <option value="DESKTOP">Desktops</option>
-            <option value="SERVER">Servers</option>
-            <option value="MONITOR">Monitors</option>
-            <option value="PRINTER">Printers</option>
-            <option value="NETWORK_EQUIPMENT">Networking</option>
-          </select>
+            onValueChange={onCategoryFilterChange}
+            aria-label="Filter by category"
+            className="min-w-[140px]"
+            options={[
+              { value: "ALL", label: "All Categories" },
+              { value: "LAPTOP", label: "Laptops" },
+              { value: "DESKTOP", label: "Desktops" },
+              { value: "SERVER", label: "Servers" },
+              { value: "MONITOR", label: "Monitors" },
+              { value: "PRINTER", label: "Printers" },
+              { value: "NETWORK_EQUIPMENT", label: "Networking" },
+            ]}
+          />
 
           {/* Needs Attention Quick Filter */}
           {onNeedsAttentionChange && (
@@ -283,12 +292,7 @@ export default function AssetTable({
           </thead>
           <tbody className="divide-y divide-slate-100">
             {loading ? (
-              <tr>
-                <td colSpan={permissions.canViewFinancials ? 9 : 8} className="py-12 text-center text-slate-400">
-                  <div className="inline-block animate-spin rounded-full h-6 w-6 border-2 border-brand-500 border-t-transparent" />
-                  <p className="mt-2 text-xs">Loading inventory records...</p>
-                </td>
-              </tr>
+              <TableRowsSkeleton rows={8} columns={permissions.canViewFinancials ? 9 : 8} />
             ) : error ? (
               <tr>
                 <td colSpan={permissions.canViewFinancials ? 9 : 8} className="py-12 text-center text-slate-600">
@@ -381,9 +385,7 @@ export default function AssetTable({
 
                   {/* Company */}
                   <td className="py-3 px-3">
-                    <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold bg-slate-100 text-slate-800 border border-slate-200">
-                      {asset.company?.code || "-"}
-                    </span>
+                    <EntityBadge code={asset.company?.code} size="sm" />
                   </td>
 
                   {/* Serial / MAC */}

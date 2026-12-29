@@ -1,4 +1,5 @@
 import * as XLSX from "xlsx";
+import { sanitizeExcelRows } from "@/lib/format";
 import { supabase, isSupabaseConfigured } from "@/lib/supabase";
 import { parseExcelInventory, ParsedAssetRow } from "@/lib/excel";
 import { AssetDTO } from "@/types";
@@ -307,7 +308,7 @@ export function exportAssetsToExcel(assets: AssetDTO[], filename = "IT_Asset_Inv
     "Created Date": new Date(a.createdAt).toLocaleDateString(),
   }));
 
-  const worksheet = XLSX.utils.json_to_sheet(exportRows);
+  const worksheet = XLSX.utils.json_to_sheet(sanitizeExcelRows(exportRows));
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, worksheet, "Asset Inventory");
 

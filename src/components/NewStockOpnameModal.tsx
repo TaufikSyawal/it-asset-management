@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { CompanyDTO, AssetCategory, AssetDTO } from "@/types";
 import { createStockOpnameSession } from "@/services/stockOpnameService";
 import { X, Layers, AlertCircle, CheckCircle2, Building, MapPin, Tag, User } from "lucide-react";
+import { Select } from "@/components/ui/Select";
 
 interface NewStockOpnameModalProps {
   isOpen: boolean;
@@ -146,20 +147,22 @@ export default function NewStockOpnameModal({
                 <Building className="w-3.5 h-3.5 text-slate-400" />
                 Company
               </label>
-              <select
+              <Select
                 value={companyId}
-                onChange={(e) => setCompanyId(e.target.value)}
-                className="w-full px-2.5 py-2 border border-slate-200 rounded-xl text-xs bg-white"
-              >
-                <option value="ALL">
-                  All Entities {companies.length > 0 ? `(${companies.map((c) => c.code).join("/")})` : ""}
-                </option>
-                {companies.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.code} - {c.name}
-                  </option>
-                ))}
-              </select>
+                onValueChange={setCompanyId}
+                aria-label="Company scope"
+                className="w-full"
+                options={[
+                  {
+                    value: "ALL",
+                    label: `All Entities ${companies.length > 0 ? `(${companies.map((c) => c.code).join("/")})` : ""}`,
+                  },
+                  ...companies.map((c) => ({
+                    value: c.id,
+                    label: `${c.code} - ${c.name}`,
+                  })),
+                ]}
+              />
             </div>
 
             {/* Location Scope */}
@@ -168,18 +171,16 @@ export default function NewStockOpnameModal({
                 <MapPin className="w-3.5 h-3.5 text-slate-400" />
                 Location
               </label>
-              <select
+              <Select
                 value={locationScope}
-                onChange={(e) => setLocationScope(e.target.value)}
-                className="w-full px-2.5 py-2 border border-slate-200 rounded-xl text-xs bg-white"
-              >
-                <option value="ALL">All Locations</option>
-                {availableLocations.map((loc) => (
-                  <option key={loc} value={loc}>
-                    {loc}
-                  </option>
-                ))}
-              </select>
+                onValueChange={setLocationScope}
+                aria-label="Location scope"
+                className="w-full"
+                options={[
+                  { value: "ALL", label: "All Locations" },
+                  ...availableLocations.map((loc) => ({ value: loc, label: loc })),
+                ]}
+              />
             </div>
 
             {/* Category Scope */}
@@ -188,18 +189,16 @@ export default function NewStockOpnameModal({
                 <Tag className="w-3.5 h-3.5 text-slate-400" />
                 Category
               </label>
-              <select
+              <Select
                 value={categoryScope}
-                onChange={(e) => setCategoryScope(e.target.value)}
-                className="w-full px-2.5 py-2 border border-slate-200 rounded-xl text-xs bg-white"
-              >
-                <option value="ALL">All Categories</option>
-                {CATEGORIES.map((cat) => (
-                  <option key={cat} value={cat}>
-                    {cat}
-                  </option>
-                ))}
-              </select>
+                onValueChange={setCategoryScope}
+                aria-label="Category scope"
+                className="w-full"
+                options={[
+                  { value: "ALL", label: "All Categories" },
+                  ...CATEGORIES.map((cat) => ({ value: cat, label: cat })),
+                ]}
+              />
             </div>
           </div>
 

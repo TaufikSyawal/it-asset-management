@@ -39,3 +39,6 @@ Thumbs.db
 
 .temp/
 supabase/.temp/
+
+# Local UI kit copy (untracked)
+/rc-ui/

@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import { UserRole, UserSession, CompanyDTO, EmployeeDTO } from "@/types";
 import { ROLE_METADATA } from "@/lib/permissions";
-import { supabase, isSupabaseConfigured } from "@/lib/supabase";
+import { updateCurrentPassword } from "@/services/authService";
 import {
   User,
   Mail,
@@ -62,9 +62,9 @@ export default function ProfileView({
 
     setSavingPassword(true);
     try {
-      if (isSupabaseConfigured()) {
-        const { error } = await supabase.auth.updateUser({ password: newPassword });
-        if (error) throw error;
+      const res = await updateCurrentPassword(newPassword);
+      if (!res.success) {
+        throw new Error(res.error || "Failed to update password. Please try again.");
       }
       setPasswordSuccess("Password updated successfully! Please keep your new credentials secure.");
       setNewPassword("");

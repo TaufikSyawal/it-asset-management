@@ -5,27 +5,22 @@ import AccessDeniedView from "./views/AccessDeniedView";
 import {
   UserRole,
   UserProfileDTO,
-  UserRoleHistoryDTO,
   CompanyDTO,
   EmployeeDTO,
   UserSession,
-  ApprovalStatus,
 } from "@/types";
 import {
   getUsers,
   updateUserProfile,
   approveUser,
   rejectUser,
-  inviteUser,
   resetUserPassword,
-  getUserRoleHistory,
 } from "@/services/userManagementService";
 import {
   Users,
   Shield,
   ShieldCheck,
   Building2,
-  Mail,
   UserCheck,
   UserX,
   History,
@@ -35,14 +30,16 @@ import {
   RefreshCw,
   Search,
   CheckCircle2,
-  AlertTriangle,
   AlertCircle,
   X,
   XCircle,
-  ChevronRight,
-  Lock,
   Clock,
 } from "lucide-react";
+import { Select } from "@/components/ui/Select";
+import { EntityBadge } from "@/components/ui/EntityBadge";
+import UserEditModal from "@/components/users/UserEditModal";
+import UserInviteModal from "@/components/users/UserInviteModal";
+import UserRoleHistoryModal from "@/components/users/UserRoleHistoryModal";
 
 interface UserManagementProps {
   companies: CompanyDTO[];
@@ -105,26 +102,9 @@ export default function UserManagement({
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [isHistoryModalOpen, setIsHistoryModalOpen] = useState(false);
 
-  // Editing User State
+  // Selected User for Modals
   const [editingUser, setEditingUser] = useState<UserProfileDTO | null>(null);
-  const [editName, setEditName] = useState("");
-  const [editRole, setEditRole] = useState<UserRole>("EMPLOYEE");
-  const [editAllCompanies, setEditAllCompanies] = useState(false);
-  const [editAllowedCompanies, setEditAllowedCompanies] = useState<string[]>([]);
-  const [editEmployeeId, setEditEmployeeId] = useState<string>("");
-  const [editIsActive, setEditIsActive] = useState(true);
-  const [editApprovalStatus, setEditApprovalStatus] = useState<ApprovalStatus>("APPROVED");
-  const [savingEdit, setSavingEdit] = useState(false);
-
-  // Invite User State
-  const [inviteEmail, setInviteEmail] = useState("");
-  const [inviteName, setInviteName] = useState("");
-  const [sendingInvite, setSendingInvite] = useState(false);
-
-  // History State
   const [historyUser, setHistoryUser] = useState<UserProfileDTO | null>(null);
-  const [roleHistory, setRoleHistory] = useState<UserRoleHistoryDTO[]>([]);
-  const [loadingHistory, setLoadingHistory] = useState(false);
 
   const fetchUserDirectory = async () => {
     setLoading(true);
@@ -175,58 +155,20 @@ export default function UserManagement({
   // Handle Edit User
   const handleOpenEdit = (user: UserProfileDTO) => {
     setEditingUser(user);
-    setEditName(user.name);
-    setEditRole(user.role);
-    setEditAllCompanies(user.allCompanies);
-    setEditAllowedCompanies([...user.allowedCompanies]);
-    setEditEmployeeId(user.employeeId || "");
-    setEditIsActive(user.isActive);
-    setEditApprovalStatus(user.approvalStatus || "APPROVED");
     setIsEditModalOpen(true);
   };
 
-  const handleSaveEdit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editingUser) return;
+  const handleUserEdited = async (message: string) => {
+    setActionSuccess(message);
+    await fetchUserDirectory();
+    if (onRefreshMetadata) onRefreshMetadata();
+    clearNotifications();
+  };
 
-    // Safety: check last super admin
-    if (editingUser.role === "SUPER_ADMIN" && (editRole !== "SUPER_ADMIN" || !editIsActive || editApprovalStatus !== "APPROVED")) {
-      if (activeSuperAdminCount <= 1) {
-        alert("Operation denied: Cannot demote, deactivate, or unapprove the last remaining Super Admin account.");
-        return;
-      }
-    }
-
-    setSavingEdit(true);
-    try {
-      const res = await updateUserProfile(
-        editingUser.id,
-        {
-          name: editName.trim(),
-          role: editRole,
-          allCompanies: editAllCompanies,
-          allowedCompanies: editAllCompanies ? [] : editAllowedCompanies,
-          employeeId: editEmployeeId || null,
-          isActive: editApprovalStatus === "REJECTED" ? false : editIsActive,
-          approvalStatus: editApprovalStatus,
-        },
-        currentUser?.id
-      );
-
-      if (!res.success) {
-        throw new Error(res.error || "Failed to update profile.");
-      }
-
-      setActionSuccess(`User profile for ${editingUser.email} updated successfully.`);
-      setIsEditModalOpen(false);
-      await fetchUserDirectory();
-      if (onRefreshMetadata) onRefreshMetadata();
-      clearNotifications();
-    } catch (err: any) {
-      alert(err.message || "Failed to save profile changes.");
-    } finally {
-      setSavingEdit(false);
-    }
+  const handleUserInvited = async (message: string) => {
+    setActionSuccess(message);
+    await fetchUserDirectory();
+    clearNotifications();
   };
 
   // Quick Approve Registration
@@ -273,35 +215,6 @@ export default function UserManagement({
       clearNotifications();
     } catch (err: any) {
       alert(`Rejection error: ${err.message}`);
-    }
-  };
-
-  // Handle Invite / Create User
-  const handleInviteSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!inviteEmail) return;
-
-    setSendingInvite(true);
-    try {
-      const res = await inviteUser({
-        email: inviteEmail.trim(),
-        name: inviteName.trim() || undefined,
-      });
-
-      if (!res.success) {
-        throw new Error(res.error || "Failed to send invitation.");
-      }
-
-      setActionSuccess(res.message || `Invitation dispatched to ${inviteEmail}.`);
-      setIsInviteModalOpen(false);
-      setInviteEmail("");
-      setInviteName("");
-      await fetchUserDirectory();
-      clearNotifications();
-    } catch (err: any) {
-      alert(err.message || "Failed to invite user.");
-    } finally {
-      setSendingInvite(false);
     }
   };
 
@@ -356,33 +269,16 @@ export default function UserManagement({
   };
 
   // Handle View Role History
-  const handleOpenHistory = async (user: UserProfileDTO) => {
+  const handleOpenHistory = (user: UserProfileDTO) => {
     setHistoryUser(user);
     setIsHistoryModalOpen(true);
-    setLoadingHistory(true);
-    try {
-      const list = await getUserRoleHistory(user.id);
-      setRoleHistory(list);
-    } catch (err) {
-      console.warn("Failed to load history:", err);
-    } finally {
-      setLoadingHistory(false);
-    }
-  };
-
-  const toggleCompanySelection = (code: string, current: string[], setter: (v: string[]) => void) => {
-    if (current.includes(code)) {
-      setter(current.filter((c) => c !== code));
-    } else {
-      setter([...current, code]);
-    }
   };
 
   return (
     <div className="space-y-6">
       {/* Top Banner & Notifications */}
       {actionSuccess && (
-        <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-xs flex items-center justify-between animate-in fade-in duration-150">
+        <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-lg text-xs flex items-center justify-between">
           <div className="flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
             <span>{actionSuccess}</span>
@@ -394,7 +290,7 @@ export default function UserManagement({
       )}
 
       {error && (
-        <div className="p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs flex items-center justify-between animate-in fade-in duration-150">
+        <div className="p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-lg text-xs flex items-center justify-between">
           <div className="flex items-center gap-2">
             <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
             <span>{error}</span>
@@ -407,21 +303,21 @@ export default function UserManagement({
 
       {/* Pending Registrations Attention Banner */}
       {pendingCount > 0 && statusFilter !== "PENDING" && (
-        <div className="p-3.5 bg-gradient-to-r from-amber-50 to-orange-50 border border-amber-200 text-amber-900 rounded-xl text-xs flex items-center justify-between shadow-2xs">
+        <div className="p-3.5 bg-amber-50 border border-amber-200 text-amber-900 rounded-lg text-xs flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <Clock className="w-4 h-4 text-amber-600 shrink-0 animate-pulse" />
+            <Clock className="w-4 h-4 text-amber-600 shrink-0" />
             <div>
-              <span className="font-bold text-slate-900">
+              <span className="font-semibold text-[#171717]">
                 {pendingCount} Registration{pendingCount > 1 ? "s" : ""} Awaiting Review:
               </span>
-              <span className="text-slate-600 ml-1">
+              <span className="text-[#525252] ml-1">
                 New accounts cannot view company data or assets until approved and assigned company scopes.
               </span>
             </div>
           </div>
           <button
             onClick={() => setStatusFilter("PENDING")}
-            className="px-3 py-1 bg-amber-600 hover:bg-amber-700 active:bg-amber-800 text-white rounded-lg text-xs font-semibold shrink-0 transition-colors shadow-2xs cursor-pointer"
+            className="px-3 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-md text-xs font-semibold shrink-0 transition-colors cursor-pointer"
           >
             Review ({pendingCount})
           </button>
@@ -429,7 +325,7 @@ export default function UserManagement({
       )}
 
       {/* Directory Header Card */}
-      <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-2xs space-y-5">
+      <div className="bg-white p-6 rounded-lg border border-[#E5E5E5] space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
           <div className="flex items-center gap-3">
             <div className="p-2.5 bg-purple-50 text-purple-600 rounded-xl border border-purple-100">
@@ -462,7 +358,7 @@ export default function UserManagement({
 
             <button
               onClick={() => setIsInviteModalOpen(true)}
-              className="px-3.5 py-2 bg-brand-600 hover:bg-brand-700 active:bg-brand-800 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-sm shadow-brand-200 transition-all shrink-0"
+              className="px-3.5 py-2 bg-[#5B0017] hover:bg-[#881237] text-white rounded-md text-xs font-semibold flex items-center gap-1.5 transition-colors shrink-0"
             >
               <Plus className="w-4 h-4 stroke-[2.5]" />
               <span>Invite New User</span>
@@ -481,40 +377,43 @@ export default function UserManagement({
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search name, email, or role..."
-                className="w-full pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs placeholder:text-slate-400 focus:ring-2 focus:ring-brand-500 focus:outline-hidden"
+                className="w-full pl-8 pr-3 py-1.5 bg-[#F5F5F5] border border-[#E5E5E5] rounded-md text-xs placeholder:text-[#737373] focus:bg-white focus:border-[#5B0017] focus:ring-1 focus:ring-[#5B0017]/20 focus:outline-none"
               />
             </div>
 
             {/* Role Filter */}
-            <select
+            <Select
+              size="compact"
               value={roleFilter}
-              onChange={(e) => setRoleFilter(e.target.value)}
-              className="px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 focus:outline-hidden focus:ring-2 focus:ring-brand-500 shadow-2xs cursor-pointer"
-            >
-              <option value="ALL">All Roles ({users.length})</option>
-              {ROLES.map((r) => (
-                <option key={r} value={r}>
-                  {r} ({users.filter((u) => u.role === r).length})
-                </option>
-              ))}
-            </select>
+              onValueChange={setRoleFilter}
+              aria-label="Filter by role"
+              className="min-w-[140px]"
+              options={[
+                { value: "ALL", label: `All Roles (${users.length})` },
+                ...ROLES.map((r) => ({
+                  value: r,
+                  label: `${r} (${users.filter((u) => u.role === r).length})`,
+                })),
+              ]}
+            />
 
             {/* Status Filter */}
-            <select
+            <Select
+              size="compact"
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 focus:outline-hidden focus:ring-2 focus:ring-brand-500 shadow-2xs cursor-pointer"
-            >
-              <option value="ALL">All Statuses ({users.length})</option>
-              {pendingCount > 0 && (
-                <option value="PENDING" className="font-bold text-amber-700">
-                  ⚠️ Pending Approval ({pendingCount})
-                </option>
-              )}
-              <option value="ACTIVE">Active Only</option>
-              <option value="DEACTIVATED">Deactivated Only</option>
-              <option value="REJECTED">Rejected Only</option>
-            </select>
+              onValueChange={setStatusFilter}
+              aria-label="Filter by approval status"
+              className="min-w-[155px]"
+              options={[
+                { value: "ALL", label: `All Statuses (${users.length})` },
+                ...(pendingCount > 0
+                  ? [{ value: "PENDING", label: `Pending Approval (${pendingCount})` }]
+                  : []),
+                { value: "ACTIVE", label: "Active Only" },
+                { value: "DEACTIVATED", label: "Deactivated Only" },
+                { value: "REJECTED", label: "Rejected Only" },
+              ]}
+            />
           </div>
 
           <div className="text-xs text-slate-400">
@@ -575,7 +474,7 @@ export default function UserManagement({
                             <div className="flex items-center gap-1.5">
                               <span className="font-bold text-slate-900">{user.name}</span>
                               {isCurrent && (
-                                <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-brand-50 text-brand-700 border border-brand-200">
+                                <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-brand-50 text-[#5B0017] border border-brand-200">
                                   You
                                 </span>
                               )}
@@ -607,12 +506,7 @@ export default function UserManagement({
                         ) : user.allowedCompanies && user.allowedCompanies.length > 0 ? (
                           <div className="flex flex-wrap gap-1">
                             {user.allowedCompanies.map((c) => (
-                              <span
-                                key={c}
-                                className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-slate-100 text-slate-800 border border-slate-200 font-mono"
-                              >
-                                {c}
-                              </span>
+                              <EntityBadge key={c} code={c} size="xs" />
                             ))}
                           </div>
                         ) : (
@@ -625,8 +519,8 @@ export default function UserManagement({
                       {/* Status */}
                       <td className="py-3 px-3">
                         {user.approvalStatus === "PENDING" ? (
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
-                            <Clock className="w-3 h-3 text-amber-600 animate-pulse shrink-0" />
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+                            <Clock className="w-3 h-3 text-amber-600 shrink-0" />
                             <span>Pending</span>
                           </span>
                         ) : user.approvalStatus === "REJECTED" ? (
@@ -668,7 +562,7 @@ export default function UserManagement({
                             <>
                               <button
                                 onClick={() => handleQuickApprove(user)}
-                                className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1 shadow-2xs transition-colors cursor-pointer"
+                                className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-md text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer"
                                 title="Approve registration (grant access)"
                               >
                                 <UserCheck className="w-3 h-3" />
@@ -734,389 +628,29 @@ export default function UserManagement({
         </div>
       </div>
 
-      {/* Modal: Edit User Role & Permissions */}
-      {isEditModalOpen && editingUser && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-lg overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
-              <div className="flex items-center gap-2.5">
-                <div className="p-1.5 bg-brand-50 text-brand-600 rounded-lg">
-                  <ShieldCheck className="w-4 h-4" />
-                </div>
-                <div>
-                  <h3 className="font-bold text-sm text-slate-900">
-                    Edit Permissions: {editingUser.name}
-                  </h3>
-                  <span className="text-[11px] font-mono text-slate-500">{editingUser.email}</span>
-                </div>
-              </div>
-              <button
-                onClick={() => setIsEditModalOpen(false)}
-                className="p-1 text-slate-400 hover:text-slate-600 rounded-lg"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+      <UserEditModal
+        isOpen={isEditModalOpen}
+        user={editingUser}
+        companies={companies}
+        employees={employees}
+        activeSuperAdminCount={activeSuperAdminCount}
+        currentUserId={currentUser?.id}
+        roles={ROLES}
+        onClose={() => setIsEditModalOpen(false)}
+        onSaved={handleUserEdited}
+      />
 
-            <form onSubmit={handleSaveEdit} className="p-6 space-y-4 text-xs">
-              {editingUser.role === "SUPER_ADMIN" && activeSuperAdminCount <= 1 && (
-                <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-amber-800 flex items-start gap-2">
-                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                  <span>
-                    <strong>Super Admin Protection:</strong> This is the only active Super Admin account. Role demotion and account deactivation are disabled to prevent lockout.
-                  </span>
-                </div>
-              )}
+      <UserInviteModal
+        isOpen={isInviteModalOpen}
+        onClose={() => setIsInviteModalOpen(false)}
+        onInvited={handleUserInvited}
+      />
 
-              {/* Display Name */}
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Full Name</label>
-                <input
-                  type="text"
-                  required
-                  value={editName}
-                  onChange={(e) => setEditName(e.target.value)}
-                  className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs focus:ring-2 focus:ring-brand-500 focus:outline-hidden"
-                />
-              </div>
-
-              {/* User Role */}
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">System Role</label>
-                <select
-                  value={editRole}
-                  disabled={editingUser.role === "SUPER_ADMIN" && activeSuperAdminCount <= 1}
-                  onChange={(e) => setEditRole(e.target.value as UserRole)}
-                  className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-semibold focus:ring-2 focus:ring-brand-500 focus:outline-hidden disabled:opacity-50"
-                >
-                  {ROLES.map((r) => (
-                    <option key={r} value={r}>
-                      {r}
-                    </option>
-                  ))}
-                </select>
-                <p className="text-[11px] text-slate-400 mt-1">
-                  Controls module access, financial data visibility, and system management privileges.
-                </p>
-              </div>
-
-              {/* Company Permissions */}
-              <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <span className="font-bold text-slate-800 block">Grant All Companies Scope</span>
-                    <span className="text-[11px] text-slate-500">
-                      Unrestricted cross-company access across all current and future entities
-                    </span>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={editAllCompanies}
-                    onChange={(e) => setEditAllCompanies(e.target.checked)}
-                    className="w-4 h-4 text-brand-600 rounded border-slate-300 focus:ring-brand-500"
-                  />
-                </div>
-
-                {!editAllCompanies && (
-                  <div className="pt-2 border-t border-slate-200/80">
-                    <label className="block font-semibold text-slate-700 mb-2">
-                      Assign Specific Operating Entities
-                    </label>
-                    <div className="grid grid-cols-2 gap-2">
-                      {companies.map((c) => {
-                        const isChecked = editAllowedCompanies.includes(c.code);
-                        return (
-                          <label
-                            key={c.id}
-                            className={`flex items-center gap-2 p-2 rounded-lg border text-xs cursor-pointer transition-colors ${
-                              isChecked
-                                ? "bg-brand-50/50 border-brand-300 text-brand-900"
-                                : "bg-white border-slate-200 text-slate-700 hover:bg-slate-50"
-                            }`}
-                          >
-                            <input
-                              type="checkbox"
-                              checked={isChecked}
-                              onChange={() =>
-                                toggleCompanySelection(c.code, editAllowedCompanies, setEditAllowedCompanies)
-                              }
-                              className="w-3.5 h-3.5 text-brand-600 rounded border-slate-300 focus:ring-brand-500"
-                            />
-                            <span className="font-bold font-mono">{c.code}</span>
-                            <span className="text-[10px] text-slate-400 truncate">({c.name})</span>
-                          </label>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* Linked Employee */}
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">
-                  Link to Personnel Directory (Optional)
-                </label>
-                <select
-                  value={editEmployeeId}
-                  onChange={(e) => setEditEmployeeId(e.target.value)}
-                  className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs focus:ring-2 focus:ring-brand-500 focus:outline-hidden"
-                >
-                  <option value="">-- No Linked Employee --</option>
-                  {employees.map((emp) => (
-                    <option key={emp.id} value={emp.id}>
-                      {emp.name} ({emp.employeeId} - {emp.company?.code || "Entity"})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Registration Approval Status */}
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">
-                  Registration Approval Status
-                </label>
-                <div className="grid grid-cols-3 gap-2">
-                  {(["APPROVED", "PENDING", "REJECTED"] as ApprovalStatus[]).map((status) => (
-                    <button
-                      key={status}
-                      type="button"
-                      disabled={editingUser.role === "SUPER_ADMIN" && activeSuperAdminCount <= 1 && status !== "APPROVED"}
-                      onClick={() => {
-                        setEditApprovalStatus(status);
-                        if (status === "REJECTED") {
-                          setEditIsActive(false);
-                        } else if (status === "APPROVED" && !editIsActive) {
-                          setEditIsActive(true);
-                        }
-                      }}
-                      className={`py-2 px-3 rounded-xl text-xs font-bold border transition-colors flex items-center justify-center gap-1.5 cursor-pointer ${
-                        editApprovalStatus === status
-                          ? status === "APPROVED"
-                            ? "bg-emerald-50 border-emerald-300 text-emerald-800 ring-2 ring-emerald-500/20"
-                            : status === "PENDING"
-                            ? "bg-amber-50 border-amber-300 text-amber-800 ring-2 ring-amber-500/20"
-                            : "bg-rose-50 border-rose-300 text-rose-800 ring-2 ring-rose-500/20"
-                          : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"
-                      } disabled:opacity-40 disabled:cursor-not-allowed`}
-                    >
-                      {status === "APPROVED" && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />}
-                      {status === "PENDING" && <Clock className="w-3.5 h-3.5 text-amber-600" />}
-                      {status === "REJECTED" && <XCircle className="w-3.5 h-3.5 text-rose-600" />}
-                      <span>{status === "APPROVED" ? "Approved" : status === "PENDING" ? "Pending" : "Rejected"}</span>
-                    </button>
-                  ))}
-                </div>
-                <p className="text-[11px] text-slate-400 mt-1">
-                  Only Approved accounts can authenticate and access authorized company data.
-                </p>
-              </div>
-
-              {/* Active Account Status */}
-              <div className="flex items-center justify-between p-3 bg-slate-50 rounded-xl border border-slate-200">
-                <div>
-                  <span className="font-bold text-slate-800 block">Account Status</span>
-                  <span className="text-[11px] text-slate-500">
-                    Deactivated accounts immediately lose all authorized data access.
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  disabled={editingUser.role === "SUPER_ADMIN" && activeSuperAdminCount <= 1 && editIsActive}
-                  onClick={() => setEditIsActive(!editIsActive)}
-                  className={`px-3 py-1 rounded-full text-xs font-bold border transition-colors disabled:opacity-40 ${
-                    editIsActive
-                      ? "bg-emerald-50 text-emerald-800 border-emerald-300"
-                      : "bg-rose-50 text-rose-800 border-rose-300"
-                  }`}
-                >
-                  {editIsActive ? "Active" : "Deactivated"}
-                </button>
-              </div>
-
-              {/* Form Actions */}
-              <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setIsEditModalOpen(false)}
-                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-semibold transition-colors"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingEdit}
-                  className="px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white rounded-lg font-semibold shadow-2xs transition-colors disabled:opacity-50"
-                >
-                  {savingEdit ? "Saving Changes..." : "Apply Permissions"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Modal: Invite / Add New User */}
-      {isInviteModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-lg overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
-              <div className="flex items-center gap-2.5">
-                <div className="p-1.5 bg-brand-50 text-brand-600 rounded-lg">
-                  <Mail className="w-4 h-4" />
-                </div>
-                <h3 className="font-bold text-sm text-slate-900">Invite New Platform User</h3>
-              </div>
-              <button
-                onClick={() => setIsInviteModalOpen(false)}
-                className="p-1 text-slate-400 hover:text-slate-600 rounded-lg"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleInviteSubmit} className="p-6 space-y-4 text-xs">
-              <div className="p-3 bg-blue-50 border border-blue-200 rounded-xl text-blue-800 space-y-1">
-                <div className="flex items-center gap-1.5 font-bold">
-                  <ShieldCheck className="w-4 h-4 text-blue-600" />
-                  <span>Mandatory Zero-Trust Provisioning</span>
-                </div>
-                <p className="text-[11px] text-blue-700 leading-relaxed">
-                  All newly invited users automatically receive the baseline <strong>EMPLOYEE</strong> role with <strong>zero company data access</strong>.
-                  After inviting the user, you can elevate their role and grant specific operating entities (GMD, GMC, TEL, RCI) at any time through <strong>Edit Permissions</strong>.
-                </p>
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Corporate Email Address *</label>
-                <input
-                  type="email"
-                  required
-                  value={inviteEmail}
-                  onChange={(e) => setInviteEmail(e.target.value)}
-                  placeholder="name@company.com"
-                  className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs focus:ring-2 focus:ring-brand-500 focus:outline-hidden"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Full Name</label>
-                <input
-                  type="text"
-                  value={inviteName}
-                  onChange={(e) => setInviteName(e.target.value)}
-                  placeholder="e.g. Maya Indah"
-                  className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs focus:ring-2 focus:ring-brand-500 focus:outline-hidden"
-                />
-              </div>
-
-              {/* Actions */}
-              <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setIsInviteModalOpen(false)}
-                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-semibold transition-colors"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={sendingInvite}
-                  className="px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white rounded-lg font-semibold shadow-2xs transition-colors disabled:opacity-50"
-                >
-                  {sendingInvite ? "Sending Invitation..." : "Send Secure Invitation"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Modal: User Role & Permission Change History */}
-      {isHistoryModalOpen && historyUser && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-lg overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
-              <div className="flex items-center gap-2">
-                <History className="w-4 h-4 text-brand-600" />
-                <h3 className="font-bold text-sm text-slate-900">
-                  Audit History: {historyUser.name} ({historyUser.email})
-                </h3>
-              </div>
-              <button
-                onClick={() => setIsHistoryModalOpen(false)}
-                className="p-1 text-slate-400 hover:text-slate-600 rounded-lg"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="p-6 max-h-96 overflow-y-auto space-y-3 text-xs">
-              {loadingHistory ? (
-                <div className="py-8 text-center text-slate-400">
-                  <div className="inline-block animate-spin rounded-full h-5 w-5 border-2 border-brand-500 border-t-transparent" />
-                  <p className="mt-2 text-xs">Loading audit history...</p>
-                </div>
-              ) : roleHistory.length === 0 ? (
-                <div className="py-8 text-center text-slate-400">
-                  <p className="font-semibold text-slate-700">No role modifications recorded</p>
-                  <p className="text-[11px] text-slate-400 mt-1">
-                    Initial provisioned role: <strong className="font-mono">{historyUser.role}</strong>
-                  </p>
-                </div>
-              ) : (
-                roleHistory.map((item) => (
-                  <div
-                    key={item.id}
-                    className="p-3 bg-slate-50 rounded-xl border border-slate-200/80 space-y-1.5"
-                  >
-                    <div className="flex items-center justify-between text-[11px] text-slate-500">
-                      <span>{new Date(item.createdAt).toLocaleString("id-ID")}</span>
-                      <span className="font-mono text-slate-400">{item.changedByName || "Super Admin"}</span>
-                    </div>
-
-                    <div className="flex items-center gap-2 text-xs">
-                      {item.oldRole && (
-                        <>
-                          <span className="px-1.5 py-0.2 rounded font-bold bg-slate-200 text-slate-700">
-                            {item.oldRole}
-                          </span>
-                          <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
-                        </>
-                      )}
-                      <span className="px-1.5 py-0.2 rounded font-bold bg-purple-100 text-purple-800">
-                        {item.newRole}
-                      </span>
-                    </div>
-
-                    <div className="text-[11px] text-slate-600">
-                      <span>Scope: </span>
-                      {item.newAllCompanies ? (
-                        <strong className="text-emerald-700">All Entities</strong>
-                      ) : (item.newAllowedCompanies || []).length > 0 ? (
-                        <strong className="font-mono">{item.newAllowedCompanies.join(", ")}</strong>
-                      ) : (
-                        <strong className="text-slate-400">None (Zero Trust)</strong>
-                      )}
-                      <span className="mx-1">•</span>
-                      <span>Status: {item.newIsActive ? "Active" : "Deactivated"}</span>
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-
-            <div className="p-4 border-t border-slate-100 bg-slate-50/50 text-right">
-              <button
-                onClick={() => setIsHistoryModalOpen(false)}
-                className="px-4 py-1.5 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-lg text-xs font-semibold"
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <UserRoleHistoryModal
+        isOpen={isHistoryModalOpen}
+        user={historyUser}
+        onClose={() => setIsHistoryModalOpen(false)}
+      />
     </div>
   );
 }

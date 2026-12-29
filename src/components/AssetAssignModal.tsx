@@ -15,6 +15,7 @@ import {
   Upload,
   Image as ImageIcon,
 } from "lucide-react";
+import { Select } from "@/components/ui/Select";
 
 interface AssetAssignModalProps {
   isOpen: boolean;
@@ -157,17 +158,19 @@ export default function AssetAssignModal({
             <label className="block text-xs font-semibold text-slate-700 mb-1">
               Select Target Asset *
             </label>
-            <select
+            <Select
+              size="compact"
               value={selectedAssetId}
-              onChange={(e) => setSelectedAssetId(e.target.value)}
-              className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-medium focus:ring-2 focus:ring-brand-500 focus:outline-hidden"
-            >
-              {allAssets.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.assetTag} • {a.assetName} ({a.company?.code} • {a.assignedEmployee ? `In Use: ${a.assignedEmployee.name}` : "Storage Pool"})
-                </option>
-              ))}
-            </select>
+              onValueChange={setSelectedAssetId}
+              aria-label="Select Target Asset"
+              className="w-full"
+              options={allAssets.map((a) => ({
+                value: a.id,
+                label: `${a.assetTag} • ${a.assetName} (${a.company?.code} • ${
+                  a.assignedEmployee ? `In Use: ${a.assignedEmployee.name}` : "Storage Pool"
+                })`,
+              }))}
+            />
           </div>
         )}
 
@@ -262,19 +265,22 @@ export default function AssetAssignModal({
               <label className="block text-xs font-semibold text-slate-700 mb-1">
                 Select Target Employee *
               </label>
-              <select
+              <Select
                 required
                 value={employeeId}
-                onChange={(e) => setEmployeeId(e.target.value)}
-                className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-medium focus:ring-2 focus:ring-brand-500 focus:outline-hidden"
-              >
-                <option value="">— Choose an Employee —</option>
-                {employees.filter((e) => e.status !== "INACTIVE").map((emp) => (
-                  <option key={emp.id} value={emp.id}>
-                    {emp.name} ({emp.employeeId} • {emp.company?.code} • {emp.department || "General"})
-                  </option>
-                ))}
-              </select>
+                onValueChange={setEmployeeId}
+                aria-label="Select Target Employee"
+                className="w-full"
+                options={[
+                  { value: "", label: "— Choose an Employee —" },
+                  ...employees
+                    .filter((e) => e.status !== "INACTIVE")
+                    .map((emp) => ({
+                      value: emp.id,
+                      label: `${emp.name} (${emp.employeeId} • ${emp.company?.code} • ${emp.department || "General"})`,
+                    })),
+                ]}
+              />
             </div>
           )}
 
@@ -283,17 +289,19 @@ export default function AssetAssignModal({
             <label className="block text-xs font-semibold text-slate-700 mb-1">
               Physical Condition at Handover *
             </label>
-            <select
+            <Select
               value={conditionAtAction}
-              onChange={(e) => setConditionAtAction(e.target.value as PhysicalCondition)}
-              className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-medium focus:ring-2 focus:ring-brand-500 focus:outline-hidden"
-            >
-              <option value="EXCELLENT">Excellent (Like New)</option>
-              <option value="GOOD">Good (Normal Condition)</option>
-              <option value="FAIR">Fair (Minor Scuffs / Wear)</option>
-              <option value="POOR">Poor (Hardware Degradation)</option>
-              <option value="DAMAGED">Damaged / Non-operational</option>
-            </select>
+              onValueChange={(val) => setConditionAtAction(val as PhysicalCondition)}
+              aria-label="Physical Condition at Handover"
+              className="w-full"
+              options={[
+                { value: "EXCELLENT", label: "Excellent (Like New)" },
+                { value: "GOOD", label: "Good (Normal Condition)" },
+                { value: "FAIR", label: "Fair (Minor Scuffs / Wear)" },
+                { value: "POOR", label: "Poor (Hardware Degradation)" },
+                { value: "DAMAGED", label: "Damaged / Non-operational" },
+              ]}
+            />
           </div>
 
           {/* Reference Document */}

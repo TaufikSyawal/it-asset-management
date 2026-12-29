@@ -43,20 +43,21 @@ import {
 } from "@/lib/permissions";
 import { getCompanies } from "@/services/companyService";
 import { getEmployees } from "@/services/employeeService";
-import { getAssets, getAssetById, archiveAsset, createEmptyStats } from "@/services/assetService";
-import { getUserProfile, signOut, onAuthStateChange } from "@/services/authService";
+import { getAssets, getAllAssetsForScope, getAssetById, archiveAsset, createEmptyStats } from "@/services/assetService";
+import { OverviewSkeleton } from "@/components/ui/Skeleton";
+import { getUserProfile, signOut, onAuthStateChange, isCloudAuthMode, getAuthLinkType } from "@/services/authService";
 import { registerAutoSyncListener, getOfflineScans, syncOfflineScans } from "@/services/offlineSyncService";
 import { getUsers } from "@/services/userManagementService";
-import { isSupabaseConfigured, getAuthLinkType } from "@/lib/supabase";
 
 export default function AppShell() {
-  // Authentication & RBAC
+  // Authentication & RBAC (least-privilege initial state until auth resolves)
   const [authenticatedUser, setAuthenticatedUser] = useState<UserSession | null>(null);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
-  const [currentRole, setCurrentRole] = useState<UserRole>("SUPER_ADMIN");
+  const [currentRole, setCurrentRole] = useState<UserRole>("EMPLOYEE");
+  const [authResolved, setAuthResolved] = useState(false);
 
   // Navigation & Layout
-  const [activeView, setActiveView] = useState<NavView>("management");
+  const [activeView, setActiveView] = useState<NavView>("my_dashboard");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [pendingApprovalCount, setPendingApprovalCount] = useState(0);
@@ -68,11 +69,15 @@ export default function AppShell() {
 
   // Assets & Stats
   const [assets, setAssets] = useState<AssetDTO[]>([]);
+  const [scopedAssets, setScopedAssets] = useState<AssetDTO[]>([]);
+  const [scopedLoading, setScopedLoading] = useState(true);
+  const [hasLoadedScoped, setHasLoadedScoped] = useState(false);
   const [totalAssets, setTotalAssets] = useState(0);
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [stats, setStats] = useState<any>(createEmptyStats());
   const [loading, setLoading] = useState(true);
+  const [hasLoadedStats, setHasLoadedStats] = useState(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
 
   // Filters for Asset Inventory
@@ -132,7 +137,7 @@ export default function AppShell() {
 
   // Fetch pending approval registrations for Super Admin badge
   const fetchPendingCount = useCallback(async () => {
-    if (currentRole === "SUPER_ADMIN" && isSupabaseConfigured()) {
+    if (currentRole === "SUPER_ADMIN" && isCloudAuthMode()) {
       try {
         const userList = await getUsers();
         const pending = userList.filter((u) => u.approvalStatus === "PENDING").length;
@@ -143,8 +148,27 @@ export default function AppShell() {
     }
   }, [currentRole]);
 
-  // 2. Fetch assets & statistics with in-flight request tracking
+  // 2. Fetch paginated inventory assets & statistics with in-flight request tracking
   const activeRequestIdRef = useRef(0);
+  const scopedRequestIdRef = useRef(0);
+
+  const fetchScopedAssets = useCallback(async () => {
+    const reqId = ++scopedRequestIdRef.current;
+    setScopedLoading(true);
+    try {
+      const allInScope = await getAllAssetsForScope(selectedCompanyId);
+      if (reqId === scopedRequestIdRef.current) {
+        setScopedAssets(allInScope);
+      }
+    } catch (err) {
+      console.error("Error fetching scoped assets:", err);
+    } finally {
+      if (reqId === scopedRequestIdRef.current) {
+        setScopedLoading(false);
+        setHasLoadedScoped(true);
+      }
+    }
+  }, [selectedCompanyId]);
 
   const fetchAssets = useCallback(async () => {
     const reqId = ++activeRequestIdRef.current;
@@ -180,6 +204,7 @@ export default function AppShell() {
     } finally {
       if (reqId === activeRequestIdRef.current) {
         setLoading(false);
+        setHasLoadedStats(true);
       }
     }
   }, [debouncedSearch, selectedCompanyId, statusFilter, categoryFilter, duplicateOnly, needsAttentionFilter, currentPage]);
@@ -188,12 +213,13 @@ export default function AppShell() {
   useEffect(() => {
     let mounted = true;
 
-    if (isSupabaseConfigured()) {
+    if (isCloudAuthMode()) {
       // Invite / recovery link: the user must set a password first. Keep them out of the
       // app and show the Set Password form (AuthModal) until that is done.
       if (getAuthLinkType()) {
         setAuthenticatedUser(null);
         setIsAuthModalOpen(true);
+        setAuthResolved(true);
       } else {
         getUserProfile()
           .then((user) => {
@@ -211,6 +237,9 @@ export default function AppShell() {
           })
           .catch((err) => {
             console.warn("Initial auth check warning:", err);
+          })
+          .finally(() => {
+            if (mounted) setAuthResolved(true);
           });
       }
 
@@ -263,12 +292,18 @@ export default function AppShell() {
         .then((res) => res.json())
         .then((data) => {
           if (!mounted) return;
-          if (data.user?.role) {
-            setCurrentRole(data.user.role);
-            setActiveView(getDefaultLandingView(data.user.role));
-          }
+          const resolvedRole: UserRole = data.user?.role || "SUPER_ADMIN";
+          setCurrentRole(resolvedRole);
+          setActiveView(getDefaultLandingView(resolvedRole));
         })
-        .catch(() => {});
+        .catch(() => {
+          if (!mounted) return;
+          setCurrentRole("SUPER_ADMIN");
+          setActiveView("management");
+        })
+        .finally(() => {
+          if (mounted) setAuthResolved(true);
+        });
     }
   }, []);
 
@@ -282,10 +317,16 @@ export default function AppShell() {
     fetchPendingCount();
   }, [fetchPendingCount]);
 
-  // 5. Data fetch effect - strictly triggered by filter/page/role changes
+  // 5. Data fetch effect - gated on authResolved to avoid premature SUPER_ADMIN calls
   useEffect(() => {
+    if (!authResolved) return;
     fetchAssets();
-  }, [fetchAssets, currentRole]);
+  }, [authResolved, fetchAssets, currentRole]);
+
+  useEffect(() => {
+    if (!authResolved) return;
+    fetchScopedAssets();
+  }, [authResolved, fetchScopedAssets, currentRole]);
 
   // 6. Offline sync listener
   useEffect(() => {
@@ -299,11 +340,12 @@ export default function AppShell() {
       if (res.synced > 0) {
         updateOfflineCount();
         fetchAssets();
+        fetchScopedAssets();
       }
     });
 
     return () => unregister();
-  }, [fetchAssets]);
+  }, [fetchAssets, fetchScopedAssets]);
 
   // Handlers
   const handleRoleChange = (newRole: UserRole) => {
@@ -320,7 +362,7 @@ export default function AppShell() {
   const handleSignOut = async () => {
     await signOut();
     setAuthenticatedUser(null);
-    if (isSupabaseConfigured()) {
+    if (isCloudAuthMode()) {
       setIsAuthModalOpen(true);
     }
   };
@@ -355,7 +397,9 @@ export default function AppShell() {
   };
 
   const handleAssignToEmployee = (employeeId: string) => {
-    const unassigned = assets.find((a) => !a.assignedEmployeeId && a.status === "AVAILABLE");
+    const unassigned =
+      scopedAssets.find((a) => !a.assignedEmployeeId && a.status === "AVAILABLE") ||
+      assets.find((a) => !a.assignedEmployeeId && a.status === "AVAILABLE");
     setAssignInitialAction("ASSIGN");
     setAssetToAssign(unassigned || null);
     setAssignInitialEmployeeId(employeeId);
@@ -368,7 +412,7 @@ export default function AppShell() {
   };
 
   const handleViewAssetById = async (assetId: string) => {
-    const found = assets.find((a) => a.id === assetId);
+    const found = scopedAssets.find((a) => a.id === assetId) || assets.find((a) => a.id === assetId);
     if (found) {
       handleViewDetails(found);
       return;
@@ -386,6 +430,7 @@ export default function AppShell() {
     const res = await archiveAsset(asset.id);
     if (res.success) {
       fetchAssets();
+      fetchScopedAssets();
       fetchMetadata();
     } else {
       alert(res.error || "Failed to archive asset");
@@ -426,7 +471,7 @@ export default function AppShell() {
   };
 
   const handlePrintBatchLabels = (batch: AssetDTO[]) => {
-    setAssetsToPrint(batch && batch.length > 0 ? batch : assets);
+    setAssetsToPrint(batch && batch.length > 0 ? batch : scopedAssets.length > 0 ? scopedAssets : assets);
     setIsLabelModalOpen(true);
   };
 
@@ -440,7 +485,7 @@ export default function AppShell() {
   };
 
   return (
-    <div className="min-h-screen flex bg-slate-50 text-slate-900 font-sans antialiased">
+    <div className="min-h-screen flex bg-[#F5F5F5] text-[#171717] font-sans antialiased">
       {/* Desktop Sidebar */}
       <div className="hidden lg:flex shrink-0">
         <Sidebar
@@ -459,10 +504,10 @@ export default function AppShell() {
       {mobileSidebarOpen && (
         <div className="fixed inset-0 z-50 flex lg:hidden">
           <div
-            className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs"
+            className="fixed inset-0 bg-black/40"
             onClick={() => setMobileSidebarOpen(false)}
           />
-          <div className="relative z-10 w-72 bg-slate-900 flex flex-col">
+          <div className="relative z-10 w-72 bg-[#F5F5F5] flex flex-col">
             <Sidebar
               currentRole={currentRole}
               activeView={activeView}
@@ -522,8 +567,10 @@ export default function AppShell() {
         />
 
         {/* Page Content View Router with Strict Authorization Verification */}
-        <main className="flex-1 px-4 sm:px-6 lg:px-8 py-6 max-w-7xl w-full mx-auto">
-          {!isViewAllowed(currentRole, activeView) ? (
+        <main className="flex-1 p-6 max-w-[1440px] w-full mx-auto">
+          {!authResolved ? (
+            <OverviewSkeleton />
+          ) : !isViewAllowed(currentRole, activeView) ? (
             <AccessDeniedView
               requestedModule={activeView}
               currentRole={currentRole}
@@ -534,7 +581,7 @@ export default function AppShell() {
               {activeView === "management" && (
                 <ManagementOverview
                   stats={stats}
-                  loading={loading}
+                  loading={loading && !hasLoadedStats}
                   currentRole={currentRole}
                   selectedCompanyName={activeCompanyName}
                   onNavigateToInventory={handleNavigateToInventory}
@@ -545,7 +592,7 @@ export default function AppShell() {
               {activeView === "operations" && (
                 <ITOperationsOverview
                   stats={stats}
-                  loading={loading}
+                  loading={loading && !hasLoadedStats}
                   currentRole={currentRole}
                   selectedCompanyName={activeCompanyName}
                   onAddAsset={handleAddAsset}
@@ -560,23 +607,27 @@ export default function AppShell() {
 
               {activeView === "financials" && (
                 <FinancialOverview
-                  assets={assets}
+                  assets={scopedAssets}
                   stats={stats}
+                  loading={scopedLoading && !hasLoadedScoped}
                   currentRole={currentRole}
                   companies={companies}
                   selectedCompanyName={activeCompanyName}
                   onNavigateToInventory={() => handleNavigateToInventory()}
+                  onReturnToLanding={() => setActiveView(getDefaultLandingView(currentRole))}
                 />
               )}
 
               {activeView === "audit" && (
                 <AuditOverview
-                  assets={assets}
+                  assets={scopedAssets}
                   stats={stats}
+                  loading={scopedLoading && !hasLoadedScoped}
                   currentRole={currentRole}
                   companies={companies}
                   onNavigateToStockOpname={handleNavigateToStockOpname}
                   onNavigateToAuditHistory={() => setActiveView("audit_history")}
+                  onReturnToLanding={() => setActiveView(getDefaultLandingView(currentRole))}
                 />
               )}
 
@@ -631,7 +682,7 @@ export default function AppShell() {
               {activeView === "employees" && (
                 <EmployeesView
                   employees={employees}
-                  assets={assets}
+                  assets={scopedAssets}
                   companies={companies}
                   currentRole={currentRole}
                   onViewAssetDetails={handleViewDetails}
@@ -639,6 +690,7 @@ export default function AppShell() {
                   onRefreshMetadata={() => {
                     fetchMetadata();
                     fetchAssets();
+                    fetchScopedAssets();
                   }}
                 />
               )}
@@ -653,20 +705,21 @@ export default function AppShell() {
 
               {activeView === "maintenance" && (
                 <MaintenanceView
-                  assets={assets}
+                  assets={scopedAssets}
                   currentRole={currentRole}
                   onViewDetails={handleViewDetails}
                   onAssignAsset={handleAssignAsset}
                   onSendToMaintenance={() => handleAssignAsset("REPLACEMENT")}
                   onRefresh={() => {
                     fetchAssets();
+                    fetchScopedAssets();
                   }}
                 />
               )}
 
               {activeView === "stock_opname" && (
                 <StockOpnameView
-                  assets={assets}
+                  assets={scopedAssets}
                   companies={companies}
                   currentRole={currentRole}
                   currentUserName={authenticatedUser?.name || currentRole.replace("_", " ")}
@@ -678,7 +731,7 @@ export default function AppShell() {
               {activeView === "reports" && (
                 <ReportsView
                   stats={stats}
-                  assets={assets}
+                  assets={scopedAssets}
                   currentRole={currentRole}
                   companies={companies}
                   selectedCompanyName={activeCompanyName}
@@ -736,7 +789,7 @@ export default function AppShell() {
                 <EmployeeDashboardView
                   subView="dashboard"
                   currentUser={authenticatedUser}
-                  assets={assets}
+                  assets={scopedAssets}
                   onViewAssetDetails={handleViewDetails}
                   onNavigateToTab={setActiveView}
                 />
@@ -746,7 +799,7 @@ export default function AppShell() {
                 <EmployeeDashboardView
                   subView="assets"
                   currentUser={authenticatedUser}
-                  assets={assets}
+                  assets={scopedAssets}
                   onViewAssetDetails={handleViewDetails}
                   onNavigateToTab={setActiveView}
                 />
@@ -756,7 +809,7 @@ export default function AppShell() {
                 <EmployeeDashboardView
                   subView="history"
                   currentUser={authenticatedUser}
-                  assets={assets}
+                  assets={scopedAssets}
                   onViewAssetDetails={handleViewDetails}
                   onNavigateToTab={setActiveView}
                 />
@@ -782,9 +835,11 @@ export default function AppShell() {
           setAuthenticatedUser(user);
           setCurrentRole(user.role);
           setIsAuthModalOpen(false);
+          setAuthResolved(true);
           setActiveView(getDefaultLandingView(user.role));
           fetchMetadata();
           fetchAssets();
+          fetchScopedAssets();
           fetchPendingCount();
         }}
       />
@@ -798,6 +853,7 @@ export default function AppShell() {
         currentRole={currentRole}
         onSuccess={() => {
           fetchAssets();
+          fetchScopedAssets();
           fetchMetadata();
         }}
       />
@@ -809,12 +865,13 @@ export default function AppShell() {
           setAssignInitialEmployeeId(undefined);
         }}
         asset={assetToAssign}
-        allAssets={assets}
+        allAssets={scopedAssets}
         initialActionType={assignInitialAction}
         initialEmployeeId={assignInitialEmployeeId}
         employees={employees}
         onSuccess={() => {
           fetchAssets();
+          fetchScopedAssets();
           fetchMetadata();
         }}
       />
@@ -837,7 +894,10 @@ export default function AppShell() {
           }
         }}
         onPrintLabel={handlePrintSingleLabel}
-        onAssetUpdated={fetchAssets}
+        onAssetUpdated={() => {
+          fetchAssets();
+          fetchScopedAssets();
+        }}
       />
 
       <ExcelImportModal
@@ -845,6 +905,7 @@ export default function AppShell() {
         onClose={() => setIsImportModalOpen(false)}
         onSuccess={() => {
           fetchAssets();
+          fetchScopedAssets();
           fetchMetadata();
         }}
       />

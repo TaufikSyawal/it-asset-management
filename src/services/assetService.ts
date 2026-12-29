@@ -293,6 +293,7 @@ export async function getAssets(filters: AssetFilters): Promise<AssetsQueryResul
     if (filters.status && filters.status !== "ALL") params.set("status", filters.status);
     if (filters.category && filters.category !== "ALL") params.set("category", filters.category);
     if (filters.isDuplicateTag) params.set("isDuplicateTag", "true");
+    if (filters.needsAttention) params.set("needsAttention", "true");
     params.set("page", String(page));
     params.set("limit", String(limit));
 
@@ -318,6 +319,65 @@ export async function getAssets(filters: AssetFilters): Promise<AssetsQueryResul
     totalPages: 1,
     stats: createEmptyStats(),
   };
+}
+
+/**
+ * Lookup a single asset by id, assetTag, serialNumber, or qrCodeToken.
+ * Sanitizes PostgREST filter syntax characters before building `.or()`.
+ */
+export async function findAssetByIdentifier(identifier: string): Promise<AssetDTO | null> {
+  const trimmed = identifier.trim();
+  if (!trimmed) return null;
+
+  // Strip PostgREST filter-breaking syntax characters (, ( ) ")
+  const safeTerm = trimmed.replace(/[,()"]/g, "");
+  if (!safeTerm) return null;
+
+  if (isSupabaseConfigured()) {
+    try {
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(safeTerm);
+      const clauses = [
+        ...(isUuid ? [`id.eq.${safeTerm}`] : []),
+        `asset_tag.ilike.${safeTerm}`,
+        `serial_number.ilike.${safeTerm}`,
+        `qr_code_token.eq.${safeTerm}`,
+      ];
+
+      const { data } = await supabase
+        .from("assets")
+        .select("*, company:companies (id, code, name)")
+        .or(clauses.join(","))
+        .limit(1)
+        .maybeSingle();
+
+      return data ? mapRowToAssetDTO(data) : null;
+    } catch (err) {
+      console.warn("Remote asset lookup fallback failed:", err);
+      return null;
+    }
+  }
+
+  try {
+    const res = await fetch(`/api/assets?search=${encodeURIComponent(trimmed)}&limit=5`);
+    if (res.ok) {
+      const json = await res.json();
+      const lower = trimmed.toLowerCase();
+      const list: AssetDTO[] = json.assets || [];
+      return (
+        list.find(
+          (a) =>
+            a.id === trimmed ||
+            a.assetTag.toLowerCase() === lower ||
+            (a.serialNumber && a.serialNumber.toLowerCase() === lower) ||
+            (a.qrCodeToken && a.qrCodeToken.toLowerCase() === lower)
+        ) || null
+      );
+    }
+  } catch (err) {
+    console.warn("Local asset lookup fallback failed:", err);
+  }
+
+  return null;
 }
 
 /**
@@ -558,22 +618,105 @@ export async function archiveAsset(id: string): Promise<{ success: boolean; erro
   }
 }
 
+const POSTGREST_CHUNK_SIZE = 1000;
+const POSTGREST_SAFETY_CAP = 20_000;
+
 /**
- * Compute executive & operational stats across active company scope
+ * Pages through Supabase `assets_view` in 1,000-row chunks so overview stats
+ * and full-scope views are never silently truncated at PostgREST's default cap.
  */
-export async function computeStats(companyId?: string): Promise<DashboardStats> {
-  try {
+async function fetchAllAssetsViewRows(
+  selectColumns: string,
+  companyId?: string
+): Promise<{ rows: any[]; error: any }> {
+  const allRows: any[] = [];
+  let offset = 0;
+
+  while (offset < POSTGREST_SAFETY_CAP) {
     let query = supabase
       .from("assets_view")
-      .select("id, company_id, status, physical_condition, is_duplicate_tag, category, serial_number, purchase_cost, net_book_value")
-      .eq("is_archived", false);
+      .select(selectColumns)
+      .eq("is_archived", false)
+      .order("created_at", { ascending: false })
+      .range(offset, offset + POSTGREST_CHUNK_SIZE - 1);
 
     if (companyId && companyId !== "ALL") {
       query = query.eq("company_id", companyId);
     }
 
+    const { data, error } = await query;
+    if (error) {
+      return { rows: allRows, error };
+    }
+
+    const chunk = data || [];
+    allRows.push(...chunk);
+    if (chunk.length < POSTGREST_CHUNK_SIZE) {
+      break;
+    }
+    offset += POSTGREST_CHUNK_SIZE;
+  }
+
+  return { rows: allRows, error: null };
+}
+
+/**
+ * Fetch all non-archived assets in the active company scope (decoupled from
+ * 15-row inventory table pagination) for Financial, Audit, Reports, and Stock Opname.
+ */
+export async function getAllAssetsForScope(companyId?: string): Promise<AssetDTO[]> {
+  if (isSupabaseConfigured()) {
+    try {
+      let { rows, error } = await fetchAllAssetsViewRows(
+        `
+          *,
+          company:companies (id, code, name),
+          assignedEmployee:employees (id, employee_id, name, department)
+        `,
+        companyId
+      );
+
+      if (error) {
+        console.warn("Full-scope embedded query failed, retrying scalar + company:", error.message);
+        const fb = await fetchAllAssetsViewRows("*, company:companies (id, code, name)", companyId);
+        if (!fb.error) {
+          rows = fb.rows;
+        }
+      }
+
+      return rows.map(mapRowToAssetDTO);
+    } catch (err) {
+      console.error("Failed to fetch full-scope assets from Supabase:", err);
+    }
+  }
+
+  try {
+    const params = new URLSearchParams({ all: "true" });
+    if (companyId && companyId !== "ALL") {
+      params.set("companyId", companyId);
+    }
+    const res = await fetch(`/api/assets?${params.toString()}`);
+    if (res.ok) {
+      const json = await res.json();
+      return json.assets || [];
+    }
+  } catch (err) {
+    console.warn("Local fallback /api/assets?all=true error:", err);
+  }
+
+  return [];
+}
+
+/**
+ * Compute executive & operational stats across active company scope
+ */
+export async function computeStats(companyId?: string): Promise<DashboardStats> {
+  try {
     const [assetsRes, companiesRes, asgRes] = await Promise.all([
-      query,
+      fetchAllAssetsViewRows(
+        "id, company_id, status, physical_condition, is_duplicate_tag, category, serial_number, purchase_cost, net_book_value",
+        companyId
+      ),
       supabase.from("companies").select("id, code, name"),
       supabase
         .from("asset_assignments")
@@ -596,10 +739,10 @@ export async function computeStats(companyId?: string): Promise<DashboardStats> 
           employee:employees (id, name, employee_id, department)
         `)
         .order("assigned_at", { ascending: false })
-        .limit(100),
+        .limit(250),
     ]);
 
-    const rows = assetsRes.data || [];
+    const rows = assetsRes.rows || [];
     const companies = companiesRes.data || [];
 
     const companyIdToCode = new Map<string, string>();
@@ -698,7 +841,7 @@ export async function computeStats(companyId?: string): Promise<DashboardStats> 
       percentage: totalCount > 0 ? Math.round((count / totalCount) * 100) : 0,
     }));
 
-    const recentAssignments: any[] = (asgRes.data || []).map((a: any) => {
+    const allAssignments: any[] = (asgRes.data || []).map((a: any) => {
       const compId = a.asset?.company_id || a.asset?.company?.id;
       const compCode = a.asset?.company?.code || (compId ? companyIdToCode.get(compId) : undefined) || "—";
       const compName = a.asset?.company?.name || compCode;
@@ -736,6 +879,12 @@ export async function computeStats(companyId?: string): Promise<DashboardStats> 
           : undefined,
       };
     });
+
+    const recentAssignments = (
+      companyId && companyId !== "ALL"
+        ? allAssignments.filter((a) => a.asset?.companyId === companyId)
+        : allAssignments
+    ).slice(0, 100);
 
     const totalAttentionIssues = duplicateTags + maintenance + missing + missingSerials;
     const utilizationRate = totalCount > 0 ? Math.round((inUse / totalCount) * 100) : 0;
