@@ -94,6 +94,7 @@ export interface EmployeeDTO {
   companyId: string;
   status: string;
   company?: {
+    id?: string;
     code: string;
     name: string;
   };

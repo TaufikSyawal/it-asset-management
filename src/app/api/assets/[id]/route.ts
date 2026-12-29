@@ -11,6 +11,10 @@ export async function GET(
     const session = await getSession();
     const permissions = ROLE_PERMISSIONS[session.role];
 
+    if (!permissions.canViewAssets && !permissions.restrictedToOwnAssets) {
+      return NextResponse.json({ error: "Forbidden: You do not have permission to view assets." }, { status: 403 });
+    }
+
     const asset = await prisma.asset.findUnique({
       where: { id: params.id },
       include: {
@@ -80,6 +84,10 @@ export async function PUT(
     // Fields that IT_ADMIN & SUPER_ADMIN can edit
     if (permissions.canEditAssets) {
       const allowedGeneralFields = [
+        "assetTag",
+        "companyId",
+        "status",
+        "assignedEmployeeId",
         "assetName",
         "category",
         "model",
@@ -106,6 +114,7 @@ export async function PUT(
     // Financial fields (Restricted to FINANCE and SUPER_ADMIN)
     if (permissions.canEditFinancials) {
       const allowedFinanceFields = [
+        "purchaseDate",
         "purchaseCost",
         "usefulLifeMonths",
         "depreciationMethod",
@@ -115,10 +124,19 @@ export async function PUT(
 
       for (const field of allowedFinanceFields) {
         if (body[field] !== undefined) {
-          const numVal = body[field] !== null ? Number(body[field]) : null;
-          if (numVal !== Number((currentAsset as any)[field])) {
-            changes[field] = { from: (currentAsset as any)[field], to: numVal };
-            updateData[field] = numVal;
+          const value = field === "purchaseDate"
+            ? (body[field] ? new Date(body[field]) : null)
+            : (body[field] !== null ? Number(body[field]) : null);
+          if (field === "purchaseDate" && value instanceof Date && Number.isNaN(value.getTime())) {
+            return NextResponse.json({ error: "Invalid purchase date." }, { status: 400 });
+          }
+          const currentValue = (currentAsset as any)[field];
+          const changed = field === "purchaseDate"
+            ? (value instanceof Date ? value.toISOString().slice(0, 10) : null) !== (currentValue?.toISOString?.().slice(0, 10) ?? null)
+            : value !== null ? value !== Number(currentValue) : currentValue !== null;
+          if (changed) {
+            changes[field] = { from: currentValue, to: value };
+            updateData[field] = value;
           }
         }
       }

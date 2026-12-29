@@ -64,29 +64,39 @@ export async function GET(request: Request) {
       where.isDuplicateTag = true;
     }
 
+    const whereAnd: any[] = [];
+
     if (needsAttention) {
-      where.OR = [
-        { isDuplicateTag: true },
-        { status: { in: ["MAINTENANCE", "MISSING"] } },
-        { physicalCondition: { in: ["POOR", "DAMAGED"] } },
-        { serialNumber: null },
-        { serialNumber: "" },
-      ];
+      whereAnd.push({
+        OR: [
+          { isDuplicateTag: true },
+          { status: { in: ["MAINTENANCE", "MISSING"] } },
+          { physicalCondition: { in: ["POOR", "DAMAGED"] } },
+          { serialNumber: null },
+          { serialNumber: "" },
+        ],
+      });
     }
 
     if (search) {
-      where.OR = [
-        { assetTag: { contains: search, mode: "insensitive" } },
-        { assetName: { contains: search, mode: "insensitive" } },
-        { model: { contains: search, mode: "insensitive" } },
-        { cpu: { contains: search, mode: "insensitive" } },
-        { ram: { contains: search, mode: "insensitive" } },
-        { serialNumber: { contains: search, mode: "insensitive" } },
-        { laptopCode: { contains: search, mode: "insensitive" } },
-        { location: { contains: search, mode: "insensitive" } },
-        { username: { contains: search, mode: "insensitive" } },
-        { assignedEmployee: { name: { contains: search, mode: "insensitive" } } },
-      ];
+      whereAnd.push({
+        OR: [
+          { assetTag: { contains: search, mode: "insensitive" } },
+          { assetName: { contains: search, mode: "insensitive" } },
+          { model: { contains: search, mode: "insensitive" } },
+          { cpu: { contains: search, mode: "insensitive" } },
+          { ram: { contains: search, mode: "insensitive" } },
+          { serialNumber: { contains: search, mode: "insensitive" } },
+          { laptopCode: { contains: search, mode: "insensitive" } },
+          { location: { contains: search, mode: "insensitive" } },
+          { username: { contains: search, mode: "insensitive" } },
+          { assignedEmployee: { name: { contains: search, mode: "insensitive" } } },
+        ],
+      });
+    }
+
+    if (whereAnd.length > 0) {
+      where.AND = whereAnd;
     }
 
     const [assetsRaw, total, allAssetsForStats, recentAssignmentsRaw] = await Promise.all([

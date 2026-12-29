@@ -116,8 +116,14 @@ export default function AssetModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setLoading(true);
     setError(null);
+
+    if (formData.status === "IN_USE" && !formData.assignedEmployeeId) {
+      setError("Select an assigned employee before setting the asset to In Use.");
+      return;
+    }
+
+    setLoading(true);
 
     if (permissions.canViewFinancials) {
       const financialError = getAssetFinancialValidationError(
@@ -407,7 +413,14 @@ export default function AssetModal({
                 <select
                   disabled={!canEditHardware}
                   value={formData.status}
-                  onChange={(e) => setFormData({ ...formData, status: e.target.value as AssetStatus })}
+                  onChange={(e) => {
+                    const status = e.target.value as AssetStatus;
+                    setFormData({
+                      ...formData,
+                      status,
+                      assignedEmployeeId: status === "AVAILABLE" ? "" : formData.assignedEmployeeId,
+                    });
+                  }}
                   className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-medium focus:ring-2 focus:ring-brand-500 focus:outline-hidden disabled:bg-slate-100 disabled:text-slate-500"
                 >
                   <option value="AVAILABLE">Available (In Storage)</option>
@@ -423,6 +436,7 @@ export default function AssetModal({
                 </label>
                 <select
                   disabled={!canEditHardware}
+                  required={formData.status === "IN_USE"}
                   value={formData.assignedEmployeeId}
                   onChange={(e) => {
                     const empId = e.target.value;
@@ -434,7 +448,9 @@ export default function AssetModal({
                   }}
                   className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-medium focus:ring-2 focus:ring-brand-500 focus:outline-hidden disabled:bg-slate-100 disabled:text-slate-500"
                 >
-                  <option value="">— Unassigned (Available in Pool) —</option>
+                  {formData.status !== "IN_USE" && (
+                    <option value="">— Unassigned (Available in Pool) —</option>
+                  )}
                   {employees.filter((e) => e.status !== "INACTIVE" || e.id === formData.assignedEmployeeId).map((emp) => (
                     <option key={emp.id} value={emp.id}>
                       {emp.name} ({emp.employeeId} - {emp.company?.code || "Entity"})

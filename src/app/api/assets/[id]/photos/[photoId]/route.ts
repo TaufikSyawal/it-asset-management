@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getSession } from "@/lib/auth";
 import { ROLE_PERMISSIONS } from "@/lib/permissions";
-import { storageProvider } from "@/lib/storage";
+import { storageProvider, deleteStorageKeysWithRetry } from "@/lib/storage";
 
 export async function GET(
   request: Request,
@@ -11,6 +11,10 @@ export async function GET(
   try {
     const session = await getSession();
     const permissions = ROLE_PERMISSIONS[session.role];
+
+    if (!permissions.canViewAssets && !permissions.restrictedToOwnAssets) {
+      return NextResponse.json({ error: "Forbidden: You do not have permission to view assets." }, { status: 403 });
+    }
 
     const asset = await prisma.asset.findUnique({
       where: { id: params.id },
@@ -163,45 +167,45 @@ export async function DELETE(
       return NextResponse.json({ error: "Photo not found" }, { status: 404 });
     }
 
-    // Delete stored files from disk/storage
-    await storageProvider.delete(photo.fileKey);
-    if (photo.thumbnailKey) {
-      await storageProvider.delete(photo.thumbnailKey);
-    }
-
-    // Delete database record
-    await prisma.assetPhoto.delete({
-      where: { id: params.photoId },
-    });
-
-    // If deleted photo was primary, elect the latest remaining photo as primary
-    if (photo.isPrimary) {
-      const nextPrimary = await prisma.assetPhoto.findFirst({
-        where: { assetId: params.id },
-        orderBy: { createdAt: "desc" },
+    // Commit database state change atomically before deleting stored files
+    await prisma.$transaction(async (tx) => {
+      await tx.assetPhoto.delete({
+        where: { id: params.photoId },
       });
 
-      if (nextPrimary) {
-        await prisma.assetPhoto.update({
-          where: { id: nextPrimary.id },
-          data: { isPrimary: true },
+      // If deleted photo was primary, elect the latest remaining photo as primary
+      if (photo.isPrimary) {
+        const nextPrimary = await tx.assetPhoto.findFirst({
+          where: { assetId: params.id },
+          orderBy: { createdAt: "desc" },
         });
-      }
-    }
 
-    // Record audit trail
-    await prisma.assetHistory.create({
-      data: {
-        assetId: params.id,
-        action: "PHOTO_DELETED",
-        performedBy: session.name,
-        notes: `Deleted photo: ${photo.category} (${photo.originalFilename})`,
-      },
+        if (nextPrimary) {
+          await tx.assetPhoto.update({
+            where: { id: nextPrimary.id },
+            data: { isPrimary: true },
+          });
+        }
+      }
+
+      // Record audit trail
+      await tx.assetHistory.create({
+        data: {
+          assetId: params.id,
+          action: "PHOTO_DELETED",
+          performedBy: session.name,
+          notes: `Deleted photo: ${photo.category} (${photo.originalFilename})`,
+        },
+      });
     });
+
+    // Delete stored files after DB commit with retries so transient storage errors do not leave broken DB rows
+    const failedKeys = await deleteStorageKeysWithRetry([photo.fileKey, photo.thumbnailKey]);
 
     return NextResponse.json({
       success: true,
       message: `Photo ${photo.originalFilename} successfully deleted.`,
+      ...(failedKeys.length > 0 ? { storageCleanupPending: failedKeys } : {}),
     });
   } catch (error: any) {
     return NextResponse.json(

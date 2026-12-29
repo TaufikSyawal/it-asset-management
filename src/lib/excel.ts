@@ -15,6 +15,7 @@ export interface ParsedAssetRow {
   status: AssetStatus;
   physicalCondition: PhysicalCondition;
   employeeName?: string;
+  employeeId?: string;
   location: string;
   purchaseDate?: string;
   purchaseCost?: number;
@@ -86,6 +87,7 @@ export function parseExcelInventory(buffer: ArrayBuffer | Buffer): {
     const statusRaw = findVal(["Status", "Asset Status"]).toUpperCase();
     const conditionRaw = findVal(["Physical Condition", "Condition"]).toUpperCase();
     const employeeName = findVal(["Assigned Employee", "Employee", "User", "PIC"]);
+    const employeeId = findVal(["Employee ID", "EmployeeId", "NIK", "Karyawan ID"]);
     const location = findVal(["Location", "Site", "Building", "Room"]) || "HQ";
     const purchaseDateRaw = toIsoDate(findRaw(["Purchase Date", "PO Date", "Date of Purchase"]));
     const purchaseCostRaw = findVal(["Purchase Cost", "Cost", "Price", "Amount"]);
@@ -158,6 +160,7 @@ export function parseExcelInventory(buffer: ArrayBuffer | Buffer): {
       status,
       physicalCondition,
       employeeName: employeeName || undefined,
+      employeeId: employeeId || undefined,
       location,
       purchaseDate: purchaseDateRaw || undefined,
       purchaseCost,
