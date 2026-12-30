@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useState, useEffect } from "react";
 import { UserRole } from "@/shared/types";
 import { NavView, ROLE_METADATA } from "@/shared/permissions";
 import {
@@ -193,7 +193,7 @@ const ROLE_NAV_SPECS: Record<UserRole, NavGroupSpec[]> = {
       items: [
         "management",
         { id: "operations", tooltip: "Operational queues and device health (read-only)" },
-        { id: "financials", tooltip: "Multi-entity capex, Net Book Value, and write-down schedules" },
+        { id: "financials", tooltip: "Multi-entity CapEx, Net Book Value, and write-down schedules" },
         { id: "audit", tooltip: "Compliance scores and physical audit reconciliation status" },
       ],
     },
@@ -288,6 +288,38 @@ export default function Sidebar({
     approvals: pendingApprovalCount,
   };
   const navGroups = ROLE_NAV_SPECS[currentRole] || ROLE_NAV_SPECS.EMPLOYEE;
+  const [tooltipState, setTooltipState] = useState<{
+    label: string;
+    badge?: string | null;
+    shortcut?: string;
+    top: number;
+    left: number;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!collapsed) {
+      setTooltipState(null);
+    }
+  }, [collapsed]);
+
+  const showTooltip = (
+    el: HTMLElement,
+    label: string,
+    badge?: string | null,
+    shortcut?: string
+  ) => {
+    if (!collapsed) return;
+    const rect = el.getBoundingClientRect();
+    setTooltipState({
+      label,
+      badge,
+      shortcut,
+      top: rect.top + rect.height / 2,
+      left: rect.right + 10,
+    });
+  };
+
+  const hideTooltip = () => setTooltipState(null);
 
   return (
     <aside
@@ -296,21 +328,33 @@ export default function Sidebar({
       }`}
     >
       {/* Brand Header */}
-      <div className="h-14 flex items-center justify-between px-4 border-b border-[#E5E5E5]">
-        <div className="flex items-center gap-2.5 overflow-hidden">
-          <div className="h-8 w-8 rounded-lg bg-[#5B0017] flex items-center justify-center text-white shrink-0">
-            <Package className="w-4 h-4" strokeWidth={1.75} />
-          </div>
-          {!collapsed && (
+      <div
+        className={`h-14 flex items-center border-b border-[#E5E5E5] ${
+          collapsed ? "justify-center px-2" : "justify-between px-4"
+        }`}
+      >
+        {!collapsed && (
+          <div className="flex items-center gap-2.5 overflow-hidden">
+            <div className="h-8 w-8 rounded-lg bg-[#5B0017] flex items-center justify-center text-white shrink-0">
+              <Package className="w-4 h-4" strokeWidth={1.75} />
+            </div>
             <span className="font-semibold text-[14px] leading-5 text-[#171717] tracking-tight truncate">
               IT Asset Inventory
             </span>
-          )}
-        </div>
+          </div>
+        )}
         <button
+          type="button"
           onClick={onToggleCollapse}
-          className="w-7 h-7 flex items-center justify-center rounded-md text-[#525252] hover:text-[#171717] hover:bg-white transition-colors duration-150"
-          title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          onMouseEnter={(e) => showTooltip(e.currentTarget, "Expand sidebar", null, "⌘B")}
+          onMouseLeave={hideTooltip}
+          onFocus={(e) => showTooltip(e.currentTarget, "Expand sidebar", null, "⌘B")}
+          onBlur={hideTooltip}
+          className={`${
+            collapsed ? "w-9 h-9" : "w-7 h-7"
+          } flex items-center justify-center rounded-md text-[#525252] hover:text-[#171717] hover:bg-white active:bg-[#EAEAEA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5B0017]/30 transition-colors duration-150 shrink-0`}
+          title={collapsed ? undefined : "Collapse sidebar (⌘B)"}
+          aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
         >
           {collapsed ? (
             <Icon name="chevron-right" size="md" decorative />
@@ -321,10 +365,17 @@ export default function Sidebar({
       </div>
 
       {/* Navigation Groups */}
-      <div className="flex-1 overflow-y-auto p-3 space-y-4">
+      <div
+        onScroll={hideTooltip}
+        className={`flex-1 overflow-y-auto overflow-x-hidden ${
+          collapsed ? "px-2 py-3 space-y-3" : "p-3 space-y-4"
+        }`}
+      >
         {navGroups.map((group, gIdx) => (
           <div key={gIdx} className="space-y-0.5">
-            {!collapsed && (
+            {collapsed ? (
+              gIdx > 0 && <div className="mx-2 my-1 border-t border-[#E5E5E5]" />
+            ) : (
               <p className="px-3 py-1 text-xs font-medium text-[#525252]">
                 {group.group}
               </p>
@@ -345,13 +396,23 @@ export default function Sidebar({
 
                 return (
                   <button
+                    type="button"
                     key={spec.id}
                     onClick={() => onViewChange(spec.id)}
-                    title={collapsed ? label : tooltip}
-                    className={`w-full px-3 py-2 flex items-center gap-2.5 rounded-md text-[13px] leading-[18px] transition-colors duration-150 group relative ${
+                    onMouseEnter={(e) => showTooltip(e.currentTarget, label, badge)}
+                    onMouseLeave={hideTooltip}
+                    onFocus={(e) => showTooltip(e.currentTarget, label, badge)}
+                    onBlur={hideTooltip}
+                    title={collapsed ? undefined : tooltip}
+                    aria-label={collapsed ? (badge ? `${label} (${badge})` : label) : undefined}
+                    className={`${
+                      collapsed
+                        ? "w-10 h-10 mx-auto px-0 flex items-center justify-center"
+                        : "w-full px-3 py-2 flex items-center gap-2.5"
+                    } rounded-md text-[13px] leading-[18px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5B0017]/30 group relative ${
                       isActive
-                        ? "bg-[#F5E9EC] text-[#5B0017] font-medium"
-                        : "text-[#525252] font-normal hover:text-[#171717] hover:bg-white"
+                        ? "bg-[#F5E9EC] text-[#5B0017] font-medium active:bg-[#EBD5DB]"
+                        : "text-[#525252] font-normal hover:text-[#171717] hover:bg-white active:bg-[#EAEAEA]"
                     }`}
                   >
                     {meta.rcIcon ? (
@@ -390,7 +451,11 @@ export default function Sidebar({
       </div>
 
       {/* Role Indicator Footer */}
-      <div className="px-4 py-3 border-t border-[#E5E5E5] text-xs text-[#525252]">
+      <div
+        className={`${
+          collapsed ? "px-2" : "px-4"
+        } py-3 border-t border-[#E5E5E5] text-xs text-[#525252]`}
+      >
         {!collapsed ? (
           <div className="flex items-center justify-between gap-2">
             <span className="font-medium text-[#171717] truncate">{roleMeta.label}</span>
@@ -402,6 +467,27 @@ export default function Sidebar({
           </div>
         )}
       </div>
+
+      {/* Collapsed Floating Tooltip */}
+      {collapsed && tooltipState && (
+        <div
+          role="tooltip"
+          style={{ top: tooltipState.top, left: tooltipState.left }}
+          className="fixed z-50 -translate-y-1/2 pointer-events-none bg-[#171717] text-white text-xs font-medium px-2.5 py-1.5 rounded-md shadow-sm whitespace-nowrap flex items-center gap-2"
+        >
+          <span>{tooltipState.label}</span>
+          {tooltipState.badge && (
+            <span className="font-mono tabular-nums text-[11px] px-1.5 py-0.5 rounded-full bg-white/15 text-white">
+              {tooltipState.badge}
+            </span>
+          )}
+          {tooltipState.shortcut && (
+            <kbd className="font-mono text-[10px] text-white/75 bg-white/10 px-1 py-0.5 rounded">
+              {tooltipState.shortcut}
+            </kbd>
+          )}
+        </div>
+      )}
     </aside>
   );
 }

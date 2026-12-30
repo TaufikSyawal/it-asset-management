@@ -37,6 +37,8 @@ import {
 } from "lucide-react";
 import { Select } from "@/frontend/components/ui/Select";
 import { EntityBadge } from "@/frontend/components/ui/EntityBadge";
+import ConfirmActionModal from "@/frontend/components/ui/ConfirmActionModal";
+import { useToast } from "@/frontend/components/ui/ToastProvider";
 import UserEditModal from "@/frontend/components/users/UserEditModal";
 import UserInviteModal from "@/frontend/components/users/UserInviteModal";
 import UserRoleHistoryModal from "@/frontend/components/users/UserRoleHistoryModal";
@@ -87,10 +89,16 @@ export default function UserManagement({
     );
   }
 
+  const toast = useToast();
   const [users, setUsers] = useState<UserProfileDTO[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    kind: "approve" | "reject" | "reset_password" | "toggle_active";
+    user: UserProfileDTO;
+  } | null>(null);
+  const [confirmLoading, setConfirmLoading] = useState(false);
 
   // Filters
   const [search, setSearch] = useState("");
@@ -172,99 +180,107 @@ export default function UserManagement({
   };
 
   // Quick Approve Registration
-  const handleQuickApprove = async (user: UserProfileDTO) => {
-    const confirm = window.confirm(
-      `Approve account registration for ${user.name} (${user.email})?\n\nThey will receive the EMPLOYEE role with zero company data access until entities are assigned.`
-    );
-    if (!confirm) return;
-
-    try {
-      const res = await approveUser(
-        user.id,
-        {
-          role: user.role || "EMPLOYEE",
-          allCompanies: user.allCompanies || false,
-          allowedCompanies: user.allowedCompanies || [],
-          employeeId: user.employeeId || null,
-        },
-        currentUser?.id
-      );
-      if (!res.success) throw new Error(res.error || "Failed to approve user.");
-      setActionSuccess(`Registration for ${user.email} approved successfully.`);
-      await fetchUserDirectory();
-      if (onRefreshMetadata) onRefreshMetadata();
-      clearNotifications();
-    } catch (err: any) {
-      alert(`Approval error: ${err.message}`);
-    }
+  const handleQuickApprove = (user: UserProfileDTO) => {
+    setPendingConfirm({ kind: "approve", user });
   };
 
   // Quick Reject Registration
-  const handleQuickReject = async (user: UserProfileDTO) => {
-    const confirm = window.confirm(
-      `Reject registration for ${user.name} (${user.email})?\n\nThis account will be blocked from accessing the IT Asset Management System.`
-    );
-    if (!confirm) return;
-
-    try {
-      const res = await rejectUser(user.id, currentUser?.id);
-      if (!res.success) throw new Error(res.error || "Failed to reject user.");
-      setActionSuccess(`Registration for ${user.email} has been rejected.`);
-      await fetchUserDirectory();
-      if (onRefreshMetadata) onRefreshMetadata();
-      clearNotifications();
-    } catch (err: any) {
-      alert(`Rejection error: ${err.message}`);
-    }
+  const handleQuickReject = (user: UserProfileDTO) => {
+    setPendingConfirm({ kind: "reject", user });
   };
 
   // Handle Password Reset
-  const handleResetPassword = async (user: UserProfileDTO) => {
-    const confirm = window.confirm(
-      `Send secure password recovery email to ${user.name} (${user.email})?`
-    );
-    if (!confirm) return;
-
-    try {
-      const res = await resetUserPassword(user.email);
-      if (!res.success) {
-        throw new Error(res.error || "Failed to initiate reset.");
-      }
-      setActionSuccess(res.message || `Password recovery email dispatched directly to ${user.email}.`);
-      clearNotifications();
-    } catch (err: any) {
-      alert(`Password reset notice: ${err.message}`);
-    }
+  const handleResetPassword = (user: UserProfileDTO) => {
+    setPendingConfirm({ kind: "reset_password", user });
   };
 
   // Handle Toggle Active/Deactivated
-  const handleToggleActive = async (user: UserProfileDTO) => {
+  const handleToggleActive = (user: UserProfileDTO) => {
     const isDeactivating = user.isActive;
     if (isDeactivating && user.role === "SUPER_ADMIN" && activeSuperAdminCount <= 1) {
-      alert("Operation denied: Cannot deactivate the last remaining Super Admin account.");
+      toast.warning(
+        "Operation denied",
+        "Cannot deactivate the last remaining Super Admin account."
+      );
       return;
     }
+    setPendingConfirm({ kind: "toggle_active", user });
+  };
 
-    const actionText = isDeactivating ? "deactivate" : "activate";
-    if (!window.confirm(`Are you sure you want to ${actionText} account for ${user.email}?`)) {
-      return;
-    }
+  const handleExecuteConfirmedAction = async () => {
+    if (!pendingConfirm) return;
+    const { kind, user } = pendingConfirm;
+    setConfirmLoading(true);
 
     try {
-      const res = await updateUserProfile(
-        user.id,
-        { isActive: !user.isActive },
-        currentUser?.id
-      );
-      if (!res.success) {
-        throw new Error(res.error || `Failed to ${actionText} user.`);
+      if (kind === "approve") {
+        const res = await approveUser(
+          user.id,
+          {
+            role: user.role || "EMPLOYEE",
+            allCompanies: user.allCompanies || false,
+            allowedCompanies: user.allowedCompanies || [],
+            employeeId: user.employeeId || null,
+          },
+          currentUser?.id
+        );
+        if (!res.success) throw new Error(res.error || "Failed to approve user.");
+        const msg = `Registration for ${user.email} approved successfully.`;
+        setActionSuccess(msg);
+        toast.success("Registration approved", `${user.email} now has access.`);
+        await fetchUserDirectory();
+        if (onRefreshMetadata) onRefreshMetadata();
+        clearNotifications();
+      } else if (kind === "reject") {
+        const res = await rejectUser(user.id, currentUser?.id);
+        if (!res.success) throw new Error(res.error || "Failed to reject user.");
+        const msg = `Registration for ${user.email} has been rejected.`;
+        setActionSuccess(msg);
+        toast.info("Registration rejected", `${user.email} has been blocked from access.`);
+        await fetchUserDirectory();
+        if (onRefreshMetadata) onRefreshMetadata();
+        clearNotifications();
+      } else if (kind === "reset_password") {
+        const res = await resetUserPassword(user.email);
+        if (!res.success) {
+          throw new Error(res.error || "Failed to initiate reset.");
+        }
+        const msg =
+          res.message || `Password recovery email dispatched directly to ${user.email}.`;
+        setActionSuccess(msg);
+        toast.info("Password recovery sent", `Reset instructions dispatched to ${user.email}.`);
+        clearNotifications();
+      } else if (kind === "toggle_active") {
+        const isDeactivating = user.isActive;
+        const actionText = isDeactivating ? "deactivate" : "activate";
+        const res = await updateUserProfile(
+          user.id,
+          { isActive: !user.isActive },
+          currentUser?.id
+        );
+        if (!res.success) {
+          throw new Error(res.error || `Failed to ${actionText} user.`);
+        }
+        const msg = `User account ${user.email} ${isDeactivating ? "deactivated" : "activated"}.`;
+        setActionSuccess(msg);
+        toast.success(
+          isDeactivating ? "Account deactivated" : "Account activated",
+          user.email
+        );
+        await fetchUserDirectory();
+        clearNotifications();
       }
-
-      setActionSuccess(`User account ${user.email} ${isDeactivating ? "deactivated" : "activated"}.`);
-      await fetchUserDirectory();
-      clearNotifications();
+      setPendingConfirm(null);
     } catch (err: any) {
-      alert(`Status update error: ${err.message}`);
+      const titles: Record<typeof kind, string> = {
+        approve: "Approval failed",
+        reject: "Rejection failed",
+        reset_password: "Password reset failed",
+        toggle_active: "Status update failed",
+      };
+      toast.error(titles[kind], err?.message || "Unexpected error.");
+    } finally {
+      setConfirmLoading(false);
     }
   };
 
@@ -651,6 +667,97 @@ export default function UserManagement({
         user={historyUser}
         onClose={() => setIsHistoryModalOpen(false)}
       />
+
+      {pendingConfirm && (
+        <ConfirmActionModal
+          isOpen={Boolean(pendingConfirm)}
+          onClose={() => !confirmLoading && setPendingConfirm(null)}
+          onConfirm={handleExecuteConfirmedAction}
+          loading={confirmLoading}
+          tone={
+            pendingConfirm.kind === "approve"
+              ? "success"
+              : pendingConfirm.kind === "reset_password"
+                ? "primary"
+                : pendingConfirm.kind === "toggle_active" && !pendingConfirm.user.isActive
+                  ? "success"
+                  : "danger"
+          }
+          icon={
+            pendingConfirm.kind === "approve" ? (
+              <UserCheck className="w-5 h-5" />
+            ) : pendingConfirm.kind === "reset_password" ? (
+              <KeyRound className="w-5 h-5" />
+            ) : pendingConfirm.kind === "toggle_active" && !pendingConfirm.user.isActive ? (
+              <UserCheck className="w-5 h-5" />
+            ) : (
+              <UserX className="w-5 h-5" />
+            )
+          }
+          title={
+            pendingConfirm.kind === "approve"
+              ? "Approve user registration"
+              : pendingConfirm.kind === "reject"
+                ? "Reject user registration"
+                : pendingConfirm.kind === "reset_password"
+                  ? "Send password reset email"
+                  : pendingConfirm.user.isActive
+                    ? "Deactivate user account"
+                    : "Activate user account"
+          }
+          description={
+            pendingConfirm.kind === "approve"
+              ? "Grant access to this account with the default Employee role until entity scopes are assigned."
+              : pendingConfirm.kind === "reject"
+                ? "This account will be blocked from accessing the IT Asset Management System."
+                : pendingConfirm.kind === "reset_password"
+                  ? "A one-time password recovery link will be dispatched directly to this user's registered email."
+                  : pendingConfirm.user.isActive
+                    ? "This user will immediately lose access to the IT Asset Management System."
+                    : "Restore access to the IT Asset Management System for this account."
+          }
+          confirmLabel={
+            pendingConfirm.kind === "approve"
+              ? "Approve account"
+              : pendingConfirm.kind === "reject"
+                ? "Reject registration"
+                : pendingConfirm.kind === "reset_password"
+                  ? "Send reset email"
+                  : pendingConfirm.user.isActive
+                    ? "Deactivate account"
+                    : "Activate account"
+          }
+        >
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-xs font-medium text-[#525252]">Account</span>
+            <span className="text-[13px] font-semibold text-[#171717] text-right">
+              {pendingConfirm.user.name}
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-xs font-medium text-[#525252]">Email</span>
+            <span className="text-xs font-mono tabular-nums text-[#525252] text-right">
+              {pendingConfirm.user.email}
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-xs font-medium text-[#525252]">
+              {pendingConfirm.kind === "approve"
+                ? "Initial role"
+                : pendingConfirm.kind === "reject"
+                  ? "Status"
+                  : "Role"}
+            </span>
+            <span className="text-xs font-medium text-[#171717] text-right">
+              {pendingConfirm.kind === "approve"
+                ? "Employee"
+                : pendingConfirm.kind === "reject"
+                  ? "Pending"
+                  : (pendingConfirm.user.role || "EMPLOYEE").replace(/_/g, " ")}
+            </span>
+          </div>
+        </ConfirmActionModal>
+      )}
     </div>
   );
 }

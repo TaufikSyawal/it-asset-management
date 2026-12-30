@@ -24,6 +24,7 @@ import {
 import { TableRowsSkeleton } from "@/frontend/components/ui/Skeleton";
 import { Select } from "@/frontend/components/ui/Select";
 import { EntityBadge } from "@/frontend/components/ui/EntityBadge";
+import { Icon } from "@/frontend/components/ui/Icon";
 
 interface AssetTableProps {
   assets: AssetDTO[];
@@ -49,6 +50,8 @@ interface AssetTableProps {
   onArchiveAsset: (asset: AssetDTO) => void;
   onPrintLabel?: (asset: AssetDTO) => void;
   onPrintBatchLabels?: (assets: AssetDTO[]) => void;
+  onAddAsset?: () => void;
+  onOpenImport?: () => void;
   loading?: boolean;
   error?: string | null;
   onRetry?: () => void;
@@ -77,6 +80,8 @@ export default function AssetTable({
   onArchiveAsset,
   onPrintLabel,
   onPrintBatchLabels,
+  onAddAsset,
+  onOpenImport,
   loading = false,
   error = null,
   onRetry,
@@ -289,6 +294,29 @@ export default function AssetTable({
             >
               <QrCode className="w-4 h-4 text-[#525252]" strokeWidth={1.75} />
               <span>Print QR labels</span>
+            </button>
+          )}
+
+          {permissions.canImportAssets && onOpenImport && (
+            <button
+              type="button"
+              onClick={onOpenImport}
+              className="h-8 px-3 rounded-md text-[13px] font-medium inline-flex items-center gap-1.5 border border-[#E5E5E5] bg-white text-[#171717] hover:bg-[#F5F5F5] transition-colors whitespace-nowrap"
+              title="Batch import inventory from Excel"
+            >
+              <Icon name="upload" size="compact" decorative className="text-[#525252]" />
+              <span>Import Excel</span>
+            </button>
+          )}
+
+          {permissions.canCreateAssets && onAddAsset && (
+            <button
+              type="button"
+              onClick={onAddAsset}
+              className="h-8 px-3 rounded-md text-[13px] font-medium inline-flex items-center gap-1.5 bg-[#5B0017] hover:bg-[#881237] text-white transition-colors whitespace-nowrap"
+            >
+              <Icon name="plus" size="compact" decorative />
+              <span>Add asset</span>
             </button>
           )}
         </div>
@@ -525,17 +553,16 @@ export default function AssetTable({
                         </button>
                       )}
 
-                      {(permissions.canEditAssets || permissions.canEditFinancials) &&
-                        !asset.isArchived && (
-                          <button
-                            type="button"
-                            onClick={() => onEditAsset(asset)}
-                            className="w-6 h-6 inline-flex items-center justify-center rounded text-[#525252] hover:text-[#5B0017] hover:bg-[#F5E9EC] transition-colors"
-                            title="Edit asset details"
-                          >
-                            <Edit2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
+                      {(permissions.canEditAssets || permissions.canEditFinancials) && (
+                        <button
+                          type="button"
+                          onClick={() => onEditAsset(asset)}
+                          className="w-6 h-6 inline-flex items-center justify-center rounded text-[#525252] hover:text-[#5B0017] hover:bg-[#F5E9EC] transition-colors"
+                          title="Edit asset details"
+                        >
+                          <Edit2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
 
                       {permissions.canArchiveAssets && !asset.isArchived && (
                         <button

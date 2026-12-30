@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/backend/prisma";
+import { sortByEntityOrder } from "@/shared/format";
 
 export async function GET() {
   try {
@@ -15,13 +16,13 @@ export async function GET() {
       orderBy: { code: "asc" },
     });
 
-    // If companies are not yet created in the DB, auto-initialize GMD, GMC, TEL, RCI
+    // If companies are not yet created in the DB, auto-initialize RCI, GMD, GMC, TEL
     if (companies.length === 0) {
       const defaultCompanies = [
+        { code: "RCI", name: "RCI", description: "RCI Entity" },
         { code: "GMD", name: "GMD", description: "GMD Entity" },
         { code: "GMC", name: "GMC", description: "GMC Entity" },
         { code: "TEL", name: "TEL", description: "TEL Entity" },
-        { code: "RCI", name: "RCI", description: "RCI Entity" },
       ];
 
       for (const comp of defaultCompanies) {
@@ -45,7 +46,7 @@ export async function GET() {
       });
     }
 
-    return NextResponse.json({ companies });
+    return NextResponse.json({ companies: sortByEntityOrder(companies) });
   } catch (error: any) {
     return NextResponse.json(
       {

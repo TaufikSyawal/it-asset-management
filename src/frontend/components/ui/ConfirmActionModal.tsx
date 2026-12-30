@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect } from "react";
 import { X, AlertCircle } from "lucide-react";
 
 interface ConfirmActionModalProps {
@@ -47,13 +47,24 @@ export default function ConfirmActionModal({
   error = null,
   children,
 }: ConfirmActionModalProps) {
+  useEffect(() => {
+    if (!isOpen || loading) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isOpen, loading, onClose]);
+
   if (!isOpen) return null;
 
   const styles = TONE_STYLES[tone];
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#171717]/40"
+      className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-[#171717]/40"
       role="dialog"
       aria-modal="true"
     >

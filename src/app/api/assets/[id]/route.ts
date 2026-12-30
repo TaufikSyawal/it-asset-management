@@ -101,6 +101,37 @@ export async function PUT(
           updateData[field] = body[field];
         }
       }
+
+      const validStatuses = [
+        "AVAILABLE",
+        "IN_USE",
+        "MAINTENANCE",
+        "DISPOSED",
+        "ARCHIVED",
+        "MISSING",
+      ];
+      if (body.status !== undefined && validStatuses.includes(body.status)) {
+        if (body.status !== currentAsset.status) {
+          changes.status = { from: currentAsset.status, to: body.status };
+          updateData.status = body.status;
+        }
+        const nextIsArchived = body.status === "ARCHIVED";
+        if (nextIsArchived !== currentAsset.isArchived) {
+          changes.isArchived = { from: currentAsset.isArchived, to: nextIsArchived };
+          updateData.isArchived = nextIsArchived;
+        }
+      }
+
+      if (body.assignedEmployeeId !== undefined) {
+        const nextEmpId = body.assignedEmployeeId || null;
+        if (nextEmpId !== currentAsset.assignedEmployeeId) {
+          changes.assignedEmployeeId = {
+            from: currentAsset.assignedEmployeeId,
+            to: nextEmpId,
+          };
+          updateData.assignedEmployeeId = nextEmpId;
+        }
+      }
     }
 
     // Financial fields (Restricted to FINANCE and SUPER_ADMIN)

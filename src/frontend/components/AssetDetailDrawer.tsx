@@ -714,17 +714,15 @@ export default function AssetDetailDrawer({
               </button>
             )}
 
-            {(permissions.canEditAssets || permissions.canEditFinancials) &&
-              onEdit &&
-              !asset.isArchived && (
-                <button
-                  type="button"
-                  onClick={onEdit}
-                  className="inline-flex items-center justify-center h-9 px-4 rounded-md bg-[#5B0017] hover:bg-[#881237] text-white text-[13px] font-medium transition-colors whitespace-nowrap"
-                >
-                  Edit asset
-                </button>
-              )}
+            {(permissions.canEditAssets || permissions.canEditFinancials) && onEdit && (
+              <button
+                type="button"
+                onClick={onEdit}
+                className="inline-flex items-center justify-center h-9 px-4 rounded-md bg-[#5B0017] hover:bg-[#881237] text-white text-[13px] font-medium transition-colors whitespace-nowrap"
+              >
+                Edit asset
+              </button>
+            )}
           </div>
         </footer>
       </div>

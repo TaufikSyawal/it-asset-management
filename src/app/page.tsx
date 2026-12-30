@@ -65,6 +65,50 @@ export default function AppShell() {
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [pendingApprovalCount, setPendingApprovalCount] = useState(0);
 
+  const toggleSidebarCollapse = useCallback(() => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem("itam_sidebar_collapsed", next ? "1" : "0");
+      } catch {
+        // Ignore storage quota/privacy mode errors
+      }
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    try {
+      if (window.localStorage.getItem("itam_sidebar_collapsed") === "1") {
+        setSidebarCollapsed(true);
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+  }, []);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "b") {
+        const target = (e.target || document.activeElement) as HTMLElement | null;
+        if (
+          target &&
+          (target.tagName === "INPUT" ||
+            target.tagName === "TEXTAREA" ||
+            target.tagName === "SELECT" ||
+            target.isContentEditable)
+        ) {
+          return;
+        }
+        e.preventDefault();
+        toggleSidebarCollapse();
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [toggleSidebarCollapse]);
+
   // Metadata & Tenant
   const [companies, setCompanies] = useState<CompanyDTO[]>([]);
   const [employees, setEmployees] = useState<EmployeeDTO[]>([]);
@@ -511,7 +555,7 @@ export default function AppShell() {
           activeView={activeView}
           onViewChange={handleViewChange}
           collapsed={sidebarCollapsed}
-          onToggleCollapse={() => setSidebarCollapsed(!sidebarCollapsed)}
+          onToggleCollapse={toggleSidebarCollapse}
           attentionCount={stats?.requiringAttention || 0}
           maintenanceCount={stats?.maintenance || 0}
           pendingApprovalCount={pendingApprovalCount}
@@ -576,8 +620,6 @@ export default function AppShell() {
           onCompanyChange={handleCompanyChange}
           currentRole={currentRole}
           onRoleChange={handleRoleChange}
-          onAddAsset={handleAddAsset}
-          onOpenImport={() => setIsImportModalOpen(true)}
           onToggleMobileSidebar={() => setMobileSidebarOpen(!mobileSidebarOpen)}
           authenticatedUser={authenticatedUser}
           onSignOut={handleSignOut}
@@ -647,6 +689,7 @@ export default function AppShell() {
                   companies={companies}
                   selectedCompanyName={activeCompanyName}
                   onNavigateToInventory={() => handleNavigateToInventory()}
+                  onOpenImport={() => setIsImportModalOpen(true)}
                   onReturnToLanding={() => setActiveView(getDefaultLandingView(currentRole))}
                 />
               )}
@@ -706,6 +749,8 @@ export default function AppShell() {
                   onArchiveAsset={handleArchiveAsset}
                   onPrintLabel={handlePrintSingleLabel}
                   onPrintBatchLabels={handlePrintBatchLabels}
+                  onAddAsset={handleAddAsset}
+                  onOpenImport={() => setIsImportModalOpen(true)}
                   loading={loading}
                   error={fetchError}
                   onRetry={fetchAssets}

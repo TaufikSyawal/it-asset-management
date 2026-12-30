@@ -1,5 +1,6 @@
 import { supabase, isSupabaseConfigured } from "@/frontend/lib/supabase";
 import { AssetDTO, AssetFilters, CompanyDTO, EmployeeDTO, AssetPhotoDTO, DashboardStats } from "@/shared/types";
+import { sortByEntityOrder } from "@/shared/format";
 
 /**
  * Transforms snake_case database record to camelCase AssetDTO
@@ -138,10 +139,10 @@ export function createEmptyStats(companies: Array<{ code: string; name?: string 
   const defaultCompanies = companies.length > 0
     ? companies.map((c) => ({ code: c.code, name: c.name || c.code, count: 0, percentage: 0 }))
     : [
+        { code: "RCI", name: "RCI", count: 0, percentage: 0 },
         { code: "GMD", name: "GMD", count: 0, percentage: 0 },
         { code: "GMC", name: "GMC", count: 0, percentage: 0 },
         { code: "TEL", name: "TEL", count: 0, percentage: 0 },
-        { code: "RCI", name: "RCI", count: 0, percentage: 0 },
       ];
 
   return {
@@ -202,7 +203,7 @@ export async function getAssets(filters: AssetFilters): Promise<AssetsQueryResul
         `,
           { count: "exact" }
         )
-        .eq("is_archived", false);
+        .eq("is_archived", filters.status === "ARCHIVED");
 
       if (filters.companyId && filters.companyId !== "ALL") {
         query = query.eq("company_id", filters.companyId);
@@ -234,7 +235,7 @@ export async function getAssets(filters: AssetFilters): Promise<AssetsQueryResul
         let fallbackQuery = supabase
           .from("assets_view")
           .select("*, company:companies (id, code, name)", { count: "exact" })
-          .eq("is_archived", false);
+          .eq("is_archived", filters.status === "ARCHIVED");
 
         if (filters.companyId && filters.companyId !== "ALL") {
           fallbackQuery = fallbackQuery.eq("company_id", filters.companyId);
@@ -526,7 +527,10 @@ export async function updateAsset(id: string, payload: any): Promise<{ asset: As
       if (payload.ram !== undefined) updateData.ram = payload.ram.trim();
       if (payload.serialNumber !== undefined) updateData.serial_number = payload.serialNumber?.trim() || null;
       if (payload.macAddress !== undefined) updateData.mac_address = payload.macAddress?.trim() || null;
-      if (payload.status !== undefined) updateData.status = payload.status;
+      if (payload.status !== undefined) {
+        updateData.status = payload.status;
+        updateData.is_archived = payload.status === "ARCHIVED";
+      }
       if (payload.physicalCondition !== undefined) updateData.physical_condition = payload.physicalCondition;
       if (payload.assignedEmployeeId !== undefined) updateData.assigned_employee_id = payload.assignedEmployeeId || null;
       if (payload.location !== undefined) updateData.location = payload.location.trim();
@@ -830,10 +834,12 @@ export async function computeStats(companyId?: string): Promise<DashboardStats> 
       }
     }
 
-    const byCompany = Array.from(companyCountMap.values()).map((c) => ({
-      ...c,
-      percentage: totalCount > 0 ? Math.round((c.count / totalCount) * 100) : 0,
-    }));
+    const byCompany = sortByEntityOrder(
+      Array.from(companyCountMap.values()).map((c) => ({
+        ...c,
+        percentage: totalCount > 0 ? Math.round((c.count / totalCount) * 100) : 0,
+      }))
+    );
 
     const byCategory = Object.entries(categoryMap).map(([category, count]) => ({
       category,

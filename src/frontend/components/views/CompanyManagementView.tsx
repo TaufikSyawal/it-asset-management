@@ -22,6 +22,8 @@ import {
   Layers,
   Users,
 } from "lucide-react";
+import ConfirmActionModal from "@/frontend/components/ui/ConfirmActionModal";
+import { useToast } from "@/frontend/components/ui/ToastProvider";
 
 interface CompanyManagementViewProps {
   currentRole: UserRole;
@@ -37,6 +39,9 @@ export default function CompanyManagementView({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const [companyPendingToggle, setCompanyPendingToggle] = useState<CompanyDTO | null>(null);
+  const [togglingStatus, setTogglingStatus] = useState(false);
+  const toast = useToast();
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -125,20 +130,33 @@ export default function CompanyManagementView({
     }
   };
 
-  const handleToggleStatus = async (comp: CompanyDTO) => {
+  const handleToggleStatus = (comp: CompanyDTO) => {
+    setCompanyPendingToggle(comp);
+  };
+
+  const handleConfirmToggleStatus = async () => {
+    if (!companyPendingToggle) return;
+    const comp = companyPendingToggle;
     const isCurrentlyActive = comp.isActive ?? comp.is_active ?? true;
-    const confirmMsg = isCurrentlyActive
-      ? `Are you sure you want to deactivate ${comp.code} (${comp.name})?`
-      : `Reactivate ${comp.code} (${comp.name})?`;
-    if (!window.confirm(confirmMsg)) return;
+    setTogglingStatus(true);
 
     try {
       await toggleCompanyStatus(comp.id, !isCurrentlyActive);
-      setSuccess(`Company ${comp.code} status updated.`);
+      const statusMsg = `Company ${comp.code} ${isCurrentlyActive ? "deactivated" : "reactivated"}.`;
+      setSuccess(statusMsg);
+      toast.success(
+        isCurrentlyActive ? "Entity deactivated" : "Entity reactivated",
+        `${comp.code} (${comp.name})`
+      );
+      setCompanyPendingToggle(null);
       loadCompanies();
       if (onRefreshMetadata) onRefreshMetadata();
     } catch (err: any) {
-      setError(err.message || "Failed to toggle company status.");
+      const msg = err.message || "Failed to toggle company status.";
+      setError(msg);
+      toast.error("Failed to update entity", msg);
+    } finally {
+      setTogglingStatus(false);
     }
   };
 
@@ -369,6 +387,49 @@ export default function CompanyManagementView({
             </form>
           </div>
         </div>
+      )}
+
+      {companyPendingToggle && (
+        <ConfirmActionModal
+          isOpen={Boolean(companyPendingToggle)}
+          onClose={() => !togglingStatus && setCompanyPendingToggle(null)}
+          onConfirm={handleConfirmToggleStatus}
+          loading={togglingStatus}
+          tone={
+            (companyPendingToggle.isActive ?? companyPendingToggle.is_active ?? true)
+              ? "danger"
+              : "success"
+          }
+          icon={<Power className="w-5 h-5" />}
+          title={
+            (companyPendingToggle.isActive ?? companyPendingToggle.is_active ?? true)
+              ? "Deactivate operating entity"
+              : "Reactivate operating entity"
+          }
+          description={
+            (companyPendingToggle.isActive ?? companyPendingToggle.is_active ?? true)
+              ? "This entity will be marked inactive and hidden from new asset and employee assignments."
+              : "Restore active status for this operating entity across inventory and assignments."
+          }
+          confirmLabel={
+            (companyPendingToggle.isActive ?? companyPendingToggle.is_active ?? true)
+              ? "Deactivate entity"
+              : "Reactivate entity"
+          }
+        >
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-xs font-medium text-[#525252]">Entity code</span>
+            <span className="text-xs font-mono font-semibold text-[#171717] text-right">
+              {companyPendingToggle.code}
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-xs font-medium text-[#525252]">Entity name</span>
+            <span className="text-[13px] font-medium text-[#171717] text-right">
+              {companyPendingToggle.name}
+            </span>
+          </div>
+        </ConfirmActionModal>
       )}
     </div>
   );

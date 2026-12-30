@@ -36,3 +36,24 @@ export function sanitizeExcelRows<T extends Record<string, any>>(rows: T[]): T[]
     return clean as T;
   });
 }
+
+export const ENTITY_ORDER = ["RCI", "GMD", "GMC", "TEL"] as const;
+
+export function getEntitySortRank(code?: string | null): number {
+  if (!code) return ENTITY_ORDER.length;
+  const idx = ENTITY_ORDER.indexOf(code.trim().toUpperCase() as (typeof ENTITY_ORDER)[number]);
+  return idx === -1 ? ENTITY_ORDER.length : idx;
+}
+
+export function sortByEntityOrder<T>(
+  items: readonly T[],
+  getCode: (item: T) => string | null | undefined = (item: any) => item?.code
+): T[] {
+  return [...items].sort((a, b) => {
+    const codeA = (getCode(a) || "").trim().toUpperCase();
+    const codeB = (getCode(b) || "").trim().toUpperCase();
+    const rankDiff = getEntitySortRank(codeA) - getEntitySortRank(codeB);
+    if (rankDiff !== 0) return rankDiff;
+    return codeA.localeCompare(codeB);
+  });
+}

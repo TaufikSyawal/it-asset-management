@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import { ToastProvider } from "@/frontend/components/ui/ToastProvider";
 
 export const metadata: Metadata = {
   title: "IT Asset Management System | GMD · GMC · TEL · RCI",
@@ -22,7 +23,7 @@ export default function RootLayout({
         />
       </head>
       <body className="min-h-screen bg-[#F5F5F5] text-[#171717] font-sans antialiased">
-        {children}
+        <ToastProvider>{children}</ToastProvider>
       </body>
     </html>
   );

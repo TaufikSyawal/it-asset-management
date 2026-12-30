@@ -298,7 +298,10 @@ export async function setPrimaryPhoto(
       // Unset previous primary
       await supabase.from("asset_photos").update({ is_primary: false }).eq("asset_id", assetId);
       // Set new primary
-      const { error } = await supabase.from("asset_photos").update({ is_primary: true }).eq("id", photoId);
+      const { error } = await supabase
+        .from("asset_photos")
+        .update({ is_primary: true, updated_at: new Date().toISOString() })
+        .eq("id", photoId);
       if (error) return { success: false, error: error.message };
       return { success: true, error: null };
     } catch (err: any) {

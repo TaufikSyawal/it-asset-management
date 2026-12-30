@@ -1,5 +1,6 @@
 import { supabase, isSupabaseConfigured } from "@/frontend/lib/supabase";
 import { CompanyDTO } from "@/shared/types";
+import { sortByEntityOrder } from "@/shared/format";
 
 export async function getCompanies(includeInactive: boolean = false): Promise<CompanyDTO[]> {
   if (isSupabaseConfigured()) {
@@ -46,18 +47,20 @@ export async function getCompanies(includeInactive: boolean = false): Promise<Co
         }
       }
 
-      return (companies || []).map((c) => ({
-        id: c.id,
-        code: c.code,
-        name: c.name,
-        description: c.description,
-        isActive: c.is_active !== false,
-        is_active: c.is_active !== false,
-        _count: {
-          assets: countMap[c.id] || 0,
-          employees: empCountMap[c.id] || 0,
-        },
-      }));
+      return sortByEntityOrder(
+        (companies || []).map((c) => ({
+          id: c.id,
+          code: c.code,
+          name: c.name,
+          description: c.description,
+          isActive: c.is_active !== false,
+          is_active: c.is_active !== false,
+          _count: {
+            assets: countMap[c.id] || 0,
+            employees: empCountMap[c.id] || 0,
+          },
+        }))
+      );
     } catch (err) {
       console.error("Failed to query companies via Supabase:", err);
     }
@@ -68,15 +71,17 @@ export async function getCompanies(includeInactive: boolean = false): Promise<Co
     const res = await fetch("/api/companies");
     if (res.ok) {
       const json = await res.json();
-      return (json.companies || []).map((c: any) => ({
-        id: c.id,
-        code: c.code,
-        name: c.name,
-        description: c.description,
-        isActive: c.isActive !== false && c.is_active !== false,
-        is_active: c.isActive !== false && c.is_active !== false,
-        _count: c._count || { assets: 0, employees: 0 },
-      }));
+      return sortByEntityOrder(
+        (json.companies || []).map((c: any) => ({
+          id: c.id,
+          code: c.code,
+          name: c.name,
+          description: c.description,
+          isActive: c.isActive !== false && c.is_active !== false,
+          is_active: c.isActive !== false && c.is_active !== false,
+          _count: c._count || { assets: 0, employees: 0 },
+        }))
+      );
     }
   } catch (err) {
     console.warn("Fallback /api/companies error:", err);

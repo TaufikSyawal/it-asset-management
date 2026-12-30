@@ -11,6 +11,7 @@ import {
 import { updateUserProfile } from "@/frontend/services/userManagementService";
 import {
   ShieldCheck,
+  AlertCircle,
   AlertTriangle,
   X,
   CheckCircle2,
@@ -50,8 +51,10 @@ export default function UserEditModal({
   const [isActive, setIsActive] = useState(true);
   const [approvalStatus, setApprovalStatus] = useState<ApprovalStatus>("APPROVED");
   const [saving, setSaving] = useState(false);
+  const [inlineError, setInlineError] = useState<string | null>(null);
 
   useEffect(() => {
+    setInlineError(null);
     if (isOpen && user) {
       setName(user.name);
       setRole(user.role);
@@ -75,12 +78,13 @@ export default function UserEditModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setInlineError(null);
 
     if (
       isLockedSuperAdmin &&
       (role !== "SUPER_ADMIN" || !isActive || approvalStatus !== "APPROVED")
     ) {
-      alert(
+      setInlineError(
         "Operation denied: Cannot demote, deactivate, or unapprove the last remaining Super Admin account."
       );
       return;
@@ -109,7 +113,7 @@ export default function UserEditModal({
       await onSaved(`User profile for ${user.email} updated successfully.`);
       onClose();
     } catch (err: any) {
-      alert(err.message || "Failed to save profile changes.");
+      setInlineError(err.message || "Failed to save profile changes.");
     } finally {
       setSaving(false);
     }
@@ -138,6 +142,16 @@ export default function UserEditModal({
         </div>
 
         <form onSubmit={handleSubmit} className="p-6 space-y-4 text-xs max-h-[80vh] overflow-y-auto">
+          {inlineError && (
+            <div
+              role="alert"
+              className="bg-[#FFEDEB] border border-[#E51227]/30 rounded-md p-2.5 flex items-start gap-2"
+            >
+              <AlertCircle className="w-4 h-4 text-[#E51227] shrink-0 mt-0.5" />
+              <p className="text-xs text-[#930012]">{inlineError}</p>
+            </div>
+          )}
+
           {isLockedSuperAdmin && (
             <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-amber-800 flex items-start gap-2">
               <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />

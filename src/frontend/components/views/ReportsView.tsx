@@ -4,9 +4,10 @@ import React from "react";
 import * as XLSX from "xlsx";
 import { UserRole, CompanyDTO, AssetDTO } from "@/shared/types";
 import { ROLE_PERMISSIONS } from "@/shared/permissions";
-import { BarChart3, Printer, Download, Coins, Building, Package, ShieldCheck, CheckCircle2 } from "lucide-react";
-import { EntityBadge } from "@/frontend/components/ui/EntityBadge";
-import { sanitizeExcelRows } from "@/shared/format";
+import { Printer, Download } from "lucide-react";
+import { EntityBadge, getEntityColor } from "@/frontend/components/ui/EntityBadge";
+import { getCategoryColor } from "@/frontend/components/charts/ChartPrimitives";
+import { sanitizeExcelRows, sortByEntityOrder } from "@/shared/format";
 
 interface ReportsViewProps {
   stats: any;
@@ -71,7 +72,7 @@ export default function ReportsView({
     XLSX.utils.book_append_sheet(wb, wsCategory, "Category Breakdown");
 
     // Sheet 3: Entity Breakdown
-    const entityData = (stats?.byCompany || []).map((comp: any) => ({
+    const entityData = sortByEntityOrder(stats?.byCompany || []).map((comp: any) => ({
       Entity: comp.code,
       "Asset Count": comp.count,
       "Allocation Percentage": `${comp.percentage}%`,
@@ -107,152 +108,438 @@ export default function ReportsView({
     XLSX.writeFile(wb, `IT_Asset_Report_${dateStr}.xlsx`);
   };
 
+  const capex = Number(stats?.totalPurchaseCost) || 0;
+  const nbv = Number(stats?.totalNetBookValue) || 0;
+  const accumulatedDepr = Math.max(0, capex - nbv);
+  const retainedPct = capex > 0 ? ((nbv / capex) * 100).toFixed(1) : "0.0";
+
+  const summarizeAssets = (groupAssets: AssetDTO[]) => {
+    let inUse = 0;
+    let available = 0;
+    let maintenance = 0;
+    let groupCapex = 0;
+    let groupNbv = 0;
+
+    for (const a of groupAssets) {
+      if (a.status === "IN_USE") inUse += 1;
+      else if (a.status === "AVAILABLE") available += 1;
+      else if (a.status === "MAINTENANCE") maintenance += 1;
+      groupCapex += Number(a.purchaseCost) || 0;
+      groupNbv += Number(a.netBookValue) || 0;
+    }
+
+    return { inUse, available, maintenance, capex: groupCapex, nbv: groupNbv };
+  };
+
+  const sumTotals = <T extends { count: number; inUse: number; available: number; maintenance: number; capex: number; nbv: number }>(
+    rows: T[]
+  ) =>
+    rows.reduce(
+      (acc, row) => ({
+        count: acc.count + row.count,
+        inUse: acc.inUse + row.inUse,
+        available: acc.available + row.available,
+        maintenance: acc.maintenance + row.maintenance,
+        capex: acc.capex + row.capex,
+        nbv: acc.nbv + row.nbv,
+      }),
+      { count: 0, inUse: 0, available: 0, maintenance: 0, capex: 0, nbv: 0 }
+    );
+
+  const entityRows = sortByEntityOrder(stats?.byCompany || []).map((comp: any) => {
+    const group = summarizeAssets(assets.filter((a) => a.company?.code === comp.code));
+    return {
+      code: comp.code as string,
+      count: Number(comp.count) || 0,
+      percentage: Number(comp.percentage) || 0,
+      ...group,
+    };
+  });
+  const entityTotals = sumTotals(entityRows);
+
+  const categoryRows = (stats?.byCategory || []).map((cat: any) => {
+    const group = summarizeAssets(assets.filter((a) => a.category === cat.category));
+    return {
+      category: cat.category as string,
+      count: Number(cat.count) || 0,
+      percentage: Number(cat.percentage) || 0,
+      ...group,
+    };
+  });
+  const categoryTotals = sumTotals(categoryRows);
+
+  const columnCount = permissions.canViewFinancials ? 8 : 6;
+
   return (
-    <div className="space-y-6 animate-in fade-in duration-150">
-      {/* Header & Export Controls */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2 border-b border-slate-200">
-        <div>
-          <h2 className="text-sm font-bold text-slate-800 flex items-center gap-2">
-            <BarChart3 className="w-4 h-4 text-brand-600" />
-            <span>Executive IT Asset Summary Report</span>
-          </h2>
-          <p className="text-xs text-slate-500">
-            Official valuation, deployment status, and compliance tally for {selectedCompanyName}
-          </p>
-        </div>
+    <div className="flex flex-col gap-5">
+      {/* Top Action Toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <span className="text-[13px] text-[#525252]">
+          Summary scope: <strong className="font-medium text-[#171717]">{selectedCompanyName}</strong>
+        </span>
 
         <div className="flex items-center gap-2">
           <button
-            onClick={handleExportExcel}
-            className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold shadow-2xs flex items-center gap-1.5 transition-colors"
+            type="button"
+            onClick={handlePrint}
+            className="h-8 px-3 bg-white border border-[#E5E5E5] hover:bg-[#F5F5F5] rounded-md text-[13px] font-medium text-[#171717] inline-flex items-center gap-1.5 transition-colors"
           >
-            <Download className="w-3.5 h-3.5" />
-            <span>Export Excel (.xlsx)</span>
+            <Printer className="w-4 h-4 text-[#525252]" />
+            <span>Print / PDF</span>
           </button>
 
           <button
-            onClick={handlePrint}
-            className="px-3 py-1.5 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg text-xs font-semibold text-slate-700 shadow-2xs flex items-center gap-1.5 transition-colors"
+            type="button"
+            onClick={handleExportExcel}
+            className="h-8 px-3 bg-[#5B0017] hover:bg-[#881237] text-white rounded-md text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors"
           >
-            <Printer className="w-3.5 h-3.5" />
-            <span>Print / PDF</span>
+            <Download className="w-4 h-4" />
+            <span>Export Excel (.xlsx)</span>
           </button>
         </div>
       </div>
 
-      {/* Financial Valuation Report (If permitted) */}
+      {/* 1. Valuation Statement Card */}
       {permissions.canViewFinancials ? (
-        <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-2xs space-y-4">
-          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-            <h3 className="font-bold text-xs uppercase tracking-wider text-slate-800 flex items-center gap-2">
-              <Coins className="w-4 h-4 text-emerald-600" />
-              <span>Capital Expenditure & Net Book Value Statement</span>
-            </h3>
-            <span className="text-[11px] text-slate-400 font-mono">Straight-Line Depreciation</span>
+        <section className="bg-white rounded-lg border border-[#E5E5E5] p-5 flex flex-col gap-4 break-inside-avoid">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="text-[15px] leading-[22px] tracking-[-0.01em] font-semibold text-[#171717]">
+              Capital expenditure &amp; net book value
+            </h2>
+            <p className="text-xs text-[#737373]">
+              Straight-line &amp; reducing-balance depreciation · {selectedCompanyName}
+            </p>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="p-4 bg-slate-50 rounded-xl border border-slate-100">
-              <span className="text-xs text-slate-500 block">Total Historical Acquisition Cost</span>
-              <span className="text-2xl font-extrabold text-slate-900 mt-1 block">
+          <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-[#F0F0F0] border-t border-[#F0F0F0] pt-4">
+            <div className="pb-3 md:pb-0 md:pr-5 flex flex-col gap-1">
+              <span className="text-[13px] font-medium text-[#525252]">Total acquisition cost</span>
+              <span className="text-2xl font-semibold font-mono font-num tabular-nums text-[#171717]">
                 {formatCurrency(stats?.totalPurchaseCost)}
               </span>
             </div>
-            <div className="p-4 bg-emerald-50/70 rounded-xl border border-emerald-100">
-              <span className="text-xs text-emerald-700 block">Current Total Net Book Value (NBV)</span>
-              <span className="text-2xl font-extrabold text-emerald-700 mt-1 block">
+
+            <div className="py-3 md:py-0 md:px-5 flex flex-col gap-1">
+              <span className="text-[13px] font-medium text-[#525252]">Current net book value</span>
+              <span className="text-2xl font-semibold font-mono font-num tabular-nums text-[#097350]">
                 {formatCurrency(stats?.totalNetBookValue)}
               </span>
             </div>
+
+            <div className="pt-3 md:pt-0 md:pl-5 flex flex-col gap-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[13px] font-medium text-[#525252]">
+                  Accumulated depreciation
+                </span>
+                {capex > 0 && (
+                  <span className="px-2 py-0.5 rounded-full bg-[#F5F5F5] border border-[#E5E5E5] font-mono font-num tabular-nums text-xs text-[#525252]">
+                    {retainedPct}% retained
+                  </span>
+                )}
+              </div>
+              <span className="text-2xl font-semibold font-mono font-num tabular-nums text-[#525252]">
+                {stats?.totalPurchaseCost !== null && stats?.totalPurchaseCost !== undefined
+                  ? formatCurrency(accumulatedDepr)
+                  : "—"}
+              </span>
+            </div>
           </div>
-        </div>
+        </section>
       ) : (
-        <div className="bg-slate-50 p-6 rounded-2xl border border-slate-200 text-center text-xs text-slate-500">
-          Financial valuation sections are restricted to Super Admin, Finance, and Auditor roles.
+        <div className="bg-[#F5F5F5] p-5 rounded-lg border border-[#E5E5E5] text-center text-xs text-[#525252]">
+          Financial valuation sections are restricted to Super Admin, Management, and Finance roles.
         </div>
       )}
 
-      {/* Entity Comparison Table */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
-        <div className="p-4 border-b border-slate-100 flex items-center justify-between">
-          <h3 className="font-bold text-xs uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
-            <Building className="w-4 h-4 text-brand-600" />
-            <span>Multi-Company Entity Allocation Breakdown</span>
-          </h3>
-          <span className="text-xs text-slate-500">{companies.length} Operating Entities</span>
-        </div>
+      {/* 2. Full-Width Stacked Analytics Tables */}
+      <div className="flex flex-col gap-5">
+        {/* Card 1: Allocation by entity */}
+        <section className="bg-white rounded-lg border border-[#E5E5E5] overflow-hidden break-inside-avoid">
+          <div className="px-5 py-4 border-b border-[#E5E5E5] flex items-center justify-between gap-2">
+            <h2 className="text-[15px] leading-[22px] tracking-[-0.01em] font-semibold text-[#171717]">
+              Allocation by entity
+            </h2>
+            <span className="font-mono font-num tabular-nums text-xs text-[#737373]">
+              {companies.length} operating entities
+            </span>
+          </div>
 
-        <table className="w-full text-left text-xs border-collapse">
-          <thead className="bg-slate-100/75 text-slate-600 font-semibold uppercase tracking-wider text-[11px] border-b border-slate-200">
-            <tr>
-              <th className="py-3 px-4">Entity Code</th>
-              <th className="py-3 px-4">Total Assets</th>
-              <th className="py-3 px-4">In Use</th>
-              <th className="py-3 px-4">Available</th>
-              <th className="py-3 px-4">Maintenance</th>
-              <th className="py-3 px-4 text-right">Allocation %</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {(stats?.byCompany || []).map((comp: any) => {
-              const compAssets = assets.filter((a) => a.company?.code === comp.code);
-              const inUseCount = compAssets.filter((a) => a.status === "IN_USE").length;
-              const availableCount = compAssets.filter((a) => a.status === "AVAILABLE").length;
-              const maintenanceCount = compAssets.filter((a) => a.status === "MAINTENANCE").length;
-
-              return (
-                <tr key={comp.code} className="hover:bg-slate-50/80">
-                  <td className="py-3 px-4">
-                    <EntityBadge code={comp.code} size="sm" showDot />
-                  </td>
-                  <td className="py-3 px-4 font-mono font-bold text-slate-800">{comp.count}</td>
-                  <td className="py-3 px-4 text-emerald-700 font-medium">{inUseCount}</td>
-                  <td className="py-3 px-4 text-blue-700 font-medium">{availableCount}</td>
-                  <td className="py-3 px-4 text-amber-700 font-medium">{maintenanceCount}</td>
-                  <td className="py-3 px-4 text-right font-mono text-slate-600">
-                    {comp.percentage}%
-                  </td>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="bg-[#F5F5F5] border-b border-[#E5E5E5]">
+                  <th className="py-2.5 pl-4 pr-3 text-xs font-medium text-[#525252] whitespace-nowrap">
+                    Entity
+                  </th>
+                  <th className="py-2.5 px-3 text-xs font-medium text-[#525252] text-right whitespace-nowrap">
+                    Total assets
+                  </th>
+                  <th className="py-2.5 px-3 text-xs font-medium text-[#525252] text-right whitespace-nowrap">
+                    In use
+                  </th>
+                  <th className="py-2.5 px-3 text-xs font-medium text-[#525252] text-right whitespace-nowrap">
+                    Available
+                  </th>
+                  <th className="py-2.5 px-3 text-xs font-medium text-[#525252] text-right whitespace-nowrap">
+                    Maintenance
+                  </th>
+                  {permissions.canViewFinancials && (
+                    <>
+                      <th className="py-2.5 px-3 text-xs font-medium text-[#525252] text-right whitespace-nowrap">
+                        CapEx
+                      </th>
+                      <th className="py-2.5 px-3 text-xs font-medium text-[#525252] text-right whitespace-nowrap">
+                        Net book value
+                      </th>
+                    </>
+                  )}
+                  <th className="py-2.5 pl-3 pr-4 text-xs font-medium text-[#525252] text-right whitespace-nowrap">
+                    Share %
+                  </th>
                 </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+              </thead>
+              <tbody className="divide-y divide-[#F0F0F0]">
+                {entityRows.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={columnCount}
+                      className="py-6 px-4 text-center text-xs text-[#737373]"
+                    >
+                      No entity allocation records available for this scope.
+                    </td>
+                  </tr>
+                ) : (
+                  entityRows.map((row: (typeof entityRows)[number]) => (
+                    <tr key={row.code} className="hover:bg-[#F5F5F5]/60 transition-colors">
+                      <td className="py-3 pl-4 pr-3 whitespace-nowrap">
+                        <EntityBadge code={row.code} size="xs" />
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono font-num tabular-nums text-sm font-semibold text-[#171717] whitespace-nowrap">
+                        {row.count}
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono font-num tabular-nums text-[13px] text-[#525252] whitespace-nowrap">
+                        {row.inUse}
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono font-num tabular-nums text-[13px] text-[#525252] whitespace-nowrap">
+                        {row.available}
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono font-num tabular-nums text-[13px] text-[#525252] whitespace-nowrap">
+                        {row.maintenance}
+                      </td>
+                      {permissions.canViewFinancials && (
+                        <>
+                          <td className="py-3 px-3 text-right font-mono font-num tabular-nums text-[13px] text-[#171717] whitespace-nowrap">
+                            {formatCurrency(row.capex)}
+                          </td>
+                          <td className="py-3 px-3 text-right font-mono font-num tabular-nums text-[13px] text-[#097350] whitespace-nowrap">
+                            {formatCurrency(row.nbv)}
+                          </td>
+                        </>
+                      )}
+                      <td className="py-3 pl-3 pr-4 whitespace-nowrap">
+                        <div className="flex items-center justify-end gap-2">
+                          <div className="w-20 h-1.5 rounded-full bg-[#F0F0F0] overflow-hidden">
+                            <div
+                              className="h-full rounded-full"
+                              style={{
+                                width: `${Math.min(100, row.percentage)}%`,
+                                backgroundColor: getEntityColor(row.code).primary,
+                              }}
+                            />
+                          </div>
+                          <span className="font-mono font-num tabular-nums text-xs text-[#171717] w-10 text-right">
+                            {row.percentage}%
+                          </span>
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+              {entityRows.length > 0 && (
+                <tfoot>
+                  <tr className="bg-[#F5F5F5]/70 border-t border-[#E5E5E5]">
+                    <td className="py-2.5 pl-4 pr-3 text-xs font-semibold text-[#171717] whitespace-nowrap">
+                      Total
+                    </td>
+                    <td className="py-2.5 px-3 text-right font-mono font-num tabular-nums text-sm font-semibold text-[#171717] whitespace-nowrap">
+                      {entityTotals.count}
+                    </td>
+                    <td className="py-2.5 px-3 text-right font-mono font-num tabular-nums text-[13px] font-semibold text-[#171717] whitespace-nowrap">
+                      {entityTotals.inUse}
+                    </td>
+                    <td className="py-2.5 px-3 text-right font-mono font-num tabular-nums text-[13px] font-semibold text-[#171717] whitespace-nowrap">
+                      {entityTotals.available}
+                    </td>
+                    <td className="py-2.5 px-3 text-right font-mono font-num tabular-nums text-[13px] font-semibold text-[#171717] whitespace-nowrap">
+                      {entityTotals.maintenance}
+                    </td>
+                    {permissions.canViewFinancials && (
+                      <>
+                        <td className="py-2.5 px-3 text-right font-mono font-num tabular-nums text-[13px] font-semibold text-[#171717] whitespace-nowrap">
+                          {formatCurrency(entityTotals.capex)}
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono font-num tabular-nums text-[13px] font-semibold text-[#097350] whitespace-nowrap">
+                          {formatCurrency(entityTotals.nbv)}
+                        </td>
+                      </>
+                    )}
+                    <td className="py-2.5 pl-3 pr-4 text-right font-mono font-num tabular-nums text-xs font-semibold text-[#171717] whitespace-nowrap">
+                      {entityTotals.count > 0 ? "100%" : "0%"}
+                    </td>
+                  </tr>
+                </tfoot>
+              )}
+            </table>
+          </div>
+        </section>
 
-      {/* Category Breakdown Table */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
-        <div className="p-4 border-b border-slate-100 flex items-center justify-between">
-          <h3 className="font-bold text-xs uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
-            <Package className="w-4 h-4 text-brand-600" />
-            <span>Hardware Allocation by Category</span>
-          </h3>
-          <span className="text-xs text-slate-500">{stats?.total || 0} Total Assets</span>
-        </div>
+        {/* Card 2: Allocation by category */}
+        <section className="bg-white rounded-lg border border-[#E5E5E5] overflow-hidden break-inside-avoid">
+          <div className="px-5 py-4 border-b border-[#E5E5E5] flex items-center justify-between gap-2">
+            <h2 className="text-[15px] leading-[22px] tracking-[-0.01em] font-semibold text-[#171717]">
+              Allocation by category
+            </h2>
+            <span className="font-mono font-num tabular-nums text-xs text-[#737373]">
+              {stats?.total || 0} assets
+            </span>
+          </div>
 
-        <table className="w-full text-left text-xs border-collapse">
-          <thead className="bg-slate-100/75 text-slate-600 font-semibold uppercase tracking-wider text-[11px] border-b border-slate-200">
-            <tr>
-              <th className="py-3 px-4">Category</th>
-              <th className="py-3 px-4 text-center">Unit Count</th>
-              <th className="py-3 px-4 text-right">Percentage Allocation</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {(stats?.byCategory || []).map((cat: any) => (
-              <tr key={cat.category} className="hover:bg-slate-50/80">
-                <td className="py-3 px-4 font-semibold text-slate-800 capitalize">
-                  {cat.category.toLowerCase().replace("_", " ")}
-                </td>
-                <td className="py-3 px-4 text-center font-mono font-bold text-slate-900">
-                  {cat.count}
-                </td>
-                <td className="py-3 px-4 text-right font-mono text-slate-600">
-                  {cat.percentage}%
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="bg-[#F5F5F5] border-b border-[#E5E5E5]">
+                  <th className="py-2.5 pl-4 pr-3 text-xs font-medium text-[#525252] whitespace-nowrap">
+                    Category
+                  </th>
+                  <th className="py-2.5 px-3 text-xs font-medium text-[#525252] text-right whitespace-nowrap">
+                    Units
+                  </th>
+                  <th className="py-2.5 px-3 text-xs font-medium text-[#525252] text-right whitespace-nowrap">
+                    In use
+                  </th>
+                  <th className="py-2.5 px-3 text-xs font-medium text-[#525252] text-right whitespace-nowrap">
+                    Available
+                  </th>
+                  <th className="py-2.5 px-3 text-xs font-medium text-[#525252] text-right whitespace-nowrap">
+                    Maintenance
+                  </th>
+                  {permissions.canViewFinancials && (
+                    <>
+                      <th className="py-2.5 px-3 text-xs font-medium text-[#525252] text-right whitespace-nowrap">
+                        CapEx
+                      </th>
+                      <th className="py-2.5 px-3 text-xs font-medium text-[#525252] text-right whitespace-nowrap">
+                        Net book value
+                      </th>
+                    </>
+                  )}
+                  <th className="py-2.5 pl-3 pr-4 text-xs font-medium text-[#525252] text-right whitespace-nowrap">
+                    Share %
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#F0F0F0]">
+                {categoryRows.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={columnCount}
+                      className="py-6 px-4 text-center text-xs text-[#737373]"
+                    >
+                      No category allocation records available for this scope.
+                    </td>
+                  </tr>
+                ) : (
+                  categoryRows.map((row: (typeof categoryRows)[number]) => (
+                    <tr key={row.category} className="hover:bg-[#F5F5F5]/60 transition-colors">
+                      <td className="py-2.5 pl-4 pr-3 whitespace-nowrap">
+                        <span className="inline-flex items-center gap-2 text-[13px] text-[#171717] capitalize">
+                          <span
+                            className="w-2 h-2 rounded-full shrink-0"
+                            style={{ backgroundColor: getCategoryColor(row.category) }}
+                          />
+                          {row.category.toLowerCase().replace(/_/g, " ")}
+                        </span>
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono font-num tabular-nums text-sm font-semibold text-[#171717] whitespace-nowrap">
+                        {row.count}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono font-num tabular-nums text-[13px] text-[#525252] whitespace-nowrap">
+                        {row.inUse}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono font-num tabular-nums text-[13px] text-[#525252] whitespace-nowrap">
+                        {row.available}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono font-num tabular-nums text-[13px] text-[#525252] whitespace-nowrap">
+                        {row.maintenance}
+                      </td>
+                      {permissions.canViewFinancials && (
+                        <>
+                          <td className="py-2.5 px-3 text-right font-mono font-num tabular-nums text-[13px] text-[#171717] whitespace-nowrap">
+                            {formatCurrency(row.capex)}
+                          </td>
+                          <td className="py-2.5 px-3 text-right font-mono font-num tabular-nums text-[13px] text-[#097350] whitespace-nowrap">
+                            {formatCurrency(row.nbv)}
+                          </td>
+                        </>
+                      )}
+                      <td className="py-2.5 pl-3 pr-4 whitespace-nowrap">
+                        <div className="flex items-center justify-end gap-2">
+                          <div className="w-20 h-1.5 rounded-full bg-[#F0F0F0] overflow-hidden">
+                            <div
+                              className="h-full rounded-full"
+                              style={{
+                                width: `${Math.min(100, row.percentage)}%`,
+                                backgroundColor: getCategoryColor(row.category),
+                              }}
+                            />
+                          </div>
+                          <span className="font-mono font-num tabular-nums text-xs text-[#171717] w-10 text-right">
+                            {row.percentage}%
+                          </span>
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+              {categoryRows.length > 0 && (
+                <tfoot>
+                  <tr className="bg-[#F5F5F5]/70 border-t border-[#E5E5E5]">
+                    <td className="py-2.5 pl-4 pr-3 text-xs font-semibold text-[#171717] whitespace-nowrap">
+                      Total
+                    </td>
+                    <td className="py-2.5 px-3 text-right font-mono font-num tabular-nums text-sm font-semibold text-[#171717] whitespace-nowrap">
+                      {categoryTotals.count}
+                    </td>
+                    <td className="py-2.5 px-3 text-right font-mono font-num tabular-nums text-[13px] font-semibold text-[#171717] whitespace-nowrap">
+                      {categoryTotals.inUse}
+                    </td>
+                    <td className="py-2.5 px-3 text-right font-mono font-num tabular-nums text-[13px] font-semibold text-[#171717] whitespace-nowrap">
+                      {categoryTotals.available}
+                    </td>
+                    <td className="py-2.5 px-3 text-right font-mono font-num tabular-nums text-[13px] font-semibold text-[#171717] whitespace-nowrap">
+                      {categoryTotals.maintenance}
+                    </td>
+                    {permissions.canViewFinancials && (
+                      <>
+                        <td className="py-2.5 px-3 text-right font-mono font-num tabular-nums text-[13px] font-semibold text-[#171717] whitespace-nowrap">
+                          {formatCurrency(categoryTotals.capex)}
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono font-num tabular-nums text-[13px] font-semibold text-[#097350] whitespace-nowrap">
+                          {formatCurrency(categoryTotals.nbv)}
+                        </td>
+                      </>
+                    )}
+                    <td className="py-2.5 pl-3 pr-4 text-right font-mono font-num tabular-nums text-xs font-semibold text-[#171717] whitespace-nowrap">
+                      {categoryTotals.count > 0 ? "100%" : "0%"}
+                    </td>
+                  </tr>
+                </tfoot>
+              )}
+            </table>
+          </div>
+        </section>
       </div>
     </div>
   );

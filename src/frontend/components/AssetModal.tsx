@@ -401,10 +401,11 @@ export default function AssetModal({
                   aria-label="Operational Status"
                   className="w-full"
                   options={[
-                    { value: "AVAILABLE", label: "Available" },
-                    { value: "IN_USE", label: "In use" },
-                    { value: "MAINTENANCE", label: "Maintenance" },
+                    { value: "AVAILABLE", label: "Available (in storage)" },
+                    { value: "IN_USE", label: "In use (assigned)" },
+                    { value: "MAINTENANCE", label: "Maintenance / repair" },
                     { value: "DISPOSED", label: "Disposed" },
+                    { value: "ARCHIVED", label: "Archived" },
                   ]}
                 />
               </div>

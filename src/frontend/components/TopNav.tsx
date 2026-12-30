@@ -4,9 +4,9 @@ import React from "react";
 import { UserRole, CompanyDTO, UserSession } from "@/shared/types";
 import RoleSelector from "./RoleSelector";
 import { Menu } from "lucide-react";
-import { Icon } from "@/frontend/components/ui/Icon";
 import { getEntityColor } from "@/frontend/components/ui/EntityBadge";
-import { ROLE_PERMISSIONS, NavView } from "@/shared/permissions";
+import { NavView } from "@/shared/permissions";
+import { sortByEntityOrder } from "@/shared/format";
 
 interface TopNavProps {
   activeView: NavView;
@@ -15,8 +15,6 @@ interface TopNavProps {
   onCompanyChange: (companyId: string) => void;
   currentRole: UserRole;
   onRoleChange: (role: UserRole) => void;
-  onAddAsset: () => void;
-  onOpenImport: () => void;
   onToggleMobileSidebar: () => void;
   authenticatedUser?: UserSession | null;
   onSignOut?: () => void;
@@ -109,14 +107,11 @@ export default function TopNav({
   onCompanyChange,
   currentRole,
   onRoleChange,
-  onAddAsset,
-  onOpenImport,
   onToggleMobileSidebar,
   authenticatedUser,
   onSignOut,
   onNavigateToProfile,
 }: TopNavProps) {
-  const permissions = ROLE_PERMISSIONS[currentRole];
   const pageMeta = VIEW_TITLES[activeView] || {
     title: "Asset Management",
     subtitle: "Enterprise IT Hardware Operations",
@@ -127,14 +122,16 @@ export default function TopNav({
   const hasAllCompanies = authenticatedUser ? !!authenticatedUser.allCompanies : currentRole === "SUPER_ADMIN" || currentRole === "MANAGEMENT";
 
   const allowedCompaniesList = authenticatedUser?.allowedCompanies || [];
-  const visibleCompanies = hasAllCompanies
-    ? companies
-    : companies.filter(
-        (c) =>
-          allowedCompaniesList.includes(c.id) ||
-          allowedCompaniesList.includes(c.code) ||
-          (authenticatedUser?.companyId && c.id === authenticatedUser.companyId)
-      );
+  const visibleCompanies = sortByEntityOrder(
+    hasAllCompanies
+      ? companies
+      : companies.filter(
+          (c) =>
+            allowedCompaniesList.includes(c.id) ||
+            allowedCompaniesList.includes(c.code) ||
+            (authenticatedUser?.companyId && c.id === authenticatedUser.companyId)
+        )
+  );
 
   return (
     <header className="bg-white border-b border-[#E5E5E5] sticky top-0 z-20">
@@ -194,7 +191,7 @@ export default function TopNav({
             </div>
           )}
 
-          {/* Right: Role Switcher & Action Buttons */}
+          {/* Right: Role Switcher */}
           <div className="flex items-center gap-1.5 xl:gap-2 shrink-0">
             <RoleSelector
               currentRole={currentRole}
@@ -203,27 +200,6 @@ export default function TopNav({
               onSignOut={onSignOut}
               onNavigateToProfile={onNavigateToProfile}
             />
-
-            {permissions.canImportAssets && (
-              <button
-                onClick={onOpenImport}
-                className="hidden xl:inline-flex items-center gap-1.5 h-8 px-2.5 text-[13px] font-medium text-[#171717] bg-white border border-[#E5E5E5] hover:bg-[#F5F5F5] rounded-md transition-colors duration-150"
-                title="Batch import inventory from Excel"
-              >
-                <Icon name="upload" size="compact" decorative className="text-[#737373]" />
-                <span>Import Excel</span>
-              </button>
-            )}
-
-            {permissions.canCreateAssets && (
-              <button
-                onClick={onAddAsset}
-                className="inline-flex items-center gap-1.5 h-8 px-3 text-[13px] font-medium text-white bg-[#5B0017] hover:bg-[#881237] active:scale-[0.98] rounded-md transition-colors duration-150 shrink-0"
-              >
-                <Icon name="plus" size="compact" decorative />
-                <span className="hidden sm:inline">Add asset</span>
-              </button>
-            )}
           </div>
         </div>
       </div>

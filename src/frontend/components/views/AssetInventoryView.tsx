@@ -28,6 +28,8 @@ interface AssetInventoryViewProps {
   onArchiveAsset: (asset: AssetDTO) => void;
   onPrintLabel?: (asset: AssetDTO) => void;
   onPrintBatchLabels?: (assets: AssetDTO[]) => void;
+  onAddAsset?: () => void;
+  onOpenImport?: () => void;
   loading?: boolean;
   error?: string | null;
   onRetry?: () => void;

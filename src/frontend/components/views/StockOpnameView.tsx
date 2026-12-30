@@ -23,9 +23,12 @@ import {
   MapPin,
   RefreshCw,
   AlertCircle,
+  Trash2,
 } from "lucide-react";
 import { Select } from "@/frontend/components/ui/Select";
 import { EntityBadge } from "@/frontend/components/ui/EntityBadge";
+import ConfirmActionModal from "@/frontend/components/ui/ConfirmActionModal";
+import { useToast } from "@/frontend/components/ui/ToastProvider";
 import { PendingAuditState, ConfirmedAuditState } from "@/frontend/components/stock-opname/types";
 import StockOpnameAuditReviewPanel from "@/frontend/components/stock-opname/StockOpnameAuditReviewPanel";
 import StockOpnameItemsTable from "@/frontend/components/stock-opname/StockOpnameItemsTable";
@@ -49,6 +52,9 @@ export default function StockOpnameView({
   onOpenLabelModal,
 }: StockOpnameViewProps) {
   const permissions = ROLE_PERMISSIONS[currentRole];
+  const toast = useToast();
+  const [sessionPendingDelete, setSessionPendingDelete] = useState<StockOpnameSessionDTO | null>(null);
+  const [deletingSession, setDeletingSession] = useState(false);
 
   // Sessions state
   const [sessions, setSessions] = useState<StockOpnameSessionDTO[]>([]);
@@ -290,7 +296,7 @@ export default function StockOpnameView({
       });
 
       if (res.error) {
-        alert("Failed to record audit: " + res.error);
+        toast.error("Failed to record audit", res.error);
         setIsConfirmingAudit(false);
         return;
       }
@@ -314,7 +320,10 @@ export default function StockOpnameView({
       setPendingAudit(null);
       fetchActiveSession(activeSessionId);
     } catch (err: any) {
-      alert("Network or database error: " + (err.message || "Could not record audit scan"));
+      toast.error(
+        "Audit scan failed",
+        err.message || "Could not record audit scan due to a network or database error."
+      );
     } finally {
       setIsConfirmingAudit(false);
     }
@@ -329,16 +338,35 @@ export default function StockOpnameView({
   };
 
   // Delete an in-progress session
-  const handleDeleteSession = async (session: StockOpnameSessionDTO, e: React.MouseEvent) => {
+  const handleDeleteSession = (session: StockOpnameSessionDTO, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (!window.confirm(`Are you sure you want to delete audit session ${session.sessionNumber} (${session.title})?`)) return;
+    setSessionPendingDelete(session);
+  };
 
-    const res = await deleteStockOpnameSession(session.id);
-    if (res.success) {
-      if (activeSessionId === session.id) setActiveSessionId(null);
-      fetchSessions();
-    } else {
-      alert(res.error || "Failed to delete session");
+  const handleConfirmDeleteSession = async () => {
+    if (!sessionPendingDelete) return;
+    const session = sessionPendingDelete;
+    setDeletingSession(true);
+
+    try {
+      const res = await deleteStockOpnameSession(session.id);
+      if (res.success) {
+        if (activeSessionId === session.id) setActiveSessionId(null);
+        setSessionPendingDelete(null);
+        toast.success("Audit session deleted", `${session.sessionNumber} (${session.title})`);
+        fetchSessions();
+      } else {
+        toast.error("Failed to delete session", res.error || "Unexpected error.");
+      }
+    } finally {
+      setDeletingSession(false);
+    }
+  };
+
+  const handleExportSession = async (sessionId: string) => {
+    const res = await exportStockOpnameToExcel(sessionId);
+    if (!res.success) {
+      toast.error("Export failed", res.error || "Could not load session details for export.");
     }
   };
 
@@ -451,7 +479,7 @@ export default function StockOpnameView({
 
             <button
               type="button"
-              onClick={() => exportStockOpnameToExcel(activeSession.id)}
+              onClick={() => handleExportSession(activeSession.id)}
               className="inline-flex items-center gap-1.5 px-3 py-2 bg-white border border-[#E5E5E5] text-[#525252] rounded-md text-xs font-medium hover:bg-[#F5F5F5] transition-colors"
             >
               <Download className="w-3.5 h-3.5 text-[#737373]" />
@@ -660,7 +688,7 @@ export default function StockOpnameView({
         onSelectSession={setActiveSessionId}
         onOpenNewSession={() => setIsNewModalOpen(true)}
         onOpenLabelModal={onOpenLabelModal}
-        onExportSession={exportStockOpnameToExcel}
+        onExportSession={handleExportSession}
         onDeleteSession={handleDeleteSession}
       />
 
@@ -675,6 +703,40 @@ export default function StockOpnameView({
           fetchSessions();
         }}
       />
+
+      {/* Delete Session Confirmation */}
+      {sessionPendingDelete && (
+        <ConfirmActionModal
+          isOpen={Boolean(sessionPendingDelete)}
+          onClose={() => !deletingSession && setSessionPendingDelete(null)}
+          onConfirm={handleConfirmDeleteSession}
+          loading={deletingSession}
+          tone="danger"
+          icon={<Trash2 className="w-5 h-5" />}
+          title="Delete stock opname session"
+          description="This permanently removes the in-progress audit session and all recorded scan items."
+          confirmLabel="Delete session"
+        >
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-xs font-medium text-[#525252]">Session</span>
+            <span className="text-xs font-mono tabular-nums font-medium text-[#171717] text-right">
+              {sessionPendingDelete.sessionNumber}
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-xs font-medium text-[#525252]">Title</span>
+            <span className="text-[13px] font-semibold text-[#171717] text-right">
+              {sessionPendingDelete.title}
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-xs font-medium text-[#525252]">Recorded scans</span>
+            <span className="text-xs font-mono tabular-nums text-[#525252] text-right">
+              {sessionPendingDelete.stats?.scannedCount ?? 0} / {sessionPendingDelete.stats?.totalExpected ?? 0}
+            </span>
+          </div>
+        </ConfirmActionModal>
+      )}
     </>
   );
 }

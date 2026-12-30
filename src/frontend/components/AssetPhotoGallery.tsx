@@ -24,6 +24,8 @@ import {
 } from "lucide-react";
 import AssetPhotoUploadModal from "./AssetPhotoUploadModal";
 import AssetPhotoLightboxModal from "./AssetPhotoLightboxModal";
+import ConfirmActionModal from "@/frontend/components/ui/ConfirmActionModal";
+import { useToast } from "@/frontend/components/ui/ToastProvider";
 
 interface AssetPhotoGalleryProps {
   asset: AssetDTO;
@@ -63,8 +65,10 @@ export default function AssetPhotoGallery({
   const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
   const [lightboxPhoto, setLightboxPhoto] = useState<AssetPhotoDTO | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [photoPendingDelete, setPhotoPendingDelete] = useState<AssetPhotoDTO | null>(null);
   const [settingPrimaryId, setSettingPrimaryId] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const toast = useToast();
 
   const photos = asset.photos || [];
 
@@ -96,17 +100,25 @@ export default function AssetPhotoGallery({
     }
   };
 
-  const handleDeletePhoto = async (photo: AssetPhotoDTO) => {
+  const handleDeletePhoto = (photo: AssetPhotoDTO) => {
     if (!permissions.canManagePhotos) return;
-    if (!confirm(`Are you sure you want to permanently delete "${photo.originalFilename}"?`)) {
-      return;
-    }
+    setPhotoPendingDelete(photo);
+  };
+
+  const handleConfirmDeletePhoto = async () => {
+    if (!permissions.canManagePhotos || !photoPendingDelete) return;
+    const photo = photoPendingDelete;
 
     setDeletingId(photo.id);
     setErrorMessage(null);
 
     try {
-      const res = await deleteAssetPhoto(asset.id, photo.id, photo.fileKey, photo.thumbnailKey || undefined);
+      const res = await deleteAssetPhoto(
+        asset.id,
+        photo.id,
+        photo.fileKey,
+        photo.thumbnailKey || undefined
+      );
       if (!res.success) {
         throw new Error(res.error || "Failed to delete photo");
       }
@@ -115,9 +127,13 @@ export default function AssetPhotoGallery({
         setLightboxPhoto(null);
       }
 
+      setPhotoPendingDelete(null);
+      toast.success("Photo deleted", photo.originalFilename);
       onPhotoUpdated?.();
     } catch (err: any) {
-      setErrorMessage(err.message || "Failed to delete photo");
+      const message = err.message || "Failed to delete photo";
+      setErrorMessage(message);
+      toast.error("Failed to delete photo", message);
     } finally {
       setDeletingId(null);
     }
@@ -143,6 +159,11 @@ export default function AssetPhotoGallery({
       setLightboxPhoto(filteredPhotos[0]);
     }
   };
+
+  const latestPhotoUpdatedMs = photos.reduce((max, p) => {
+    const ms = new Date(p.updatedAt || p.createdAt).getTime();
+    return Number.isFinite(ms) && ms > max ? ms : max;
+  }, 0);
 
   return (
     <div className="space-y-4">
@@ -179,16 +200,30 @@ export default function AssetPhotoGallery({
           })}
         </div>
 
-        {/* Upload Button */}
-        {permissions.canManagePhotos && (
-          <button
-            onClick={() => setIsUploadModalOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold rounded-lg shadow-sm transition-all shrink-0"
-          >
-            <Camera className="w-3.5 h-3.5" />
-            <span>Upload Photos</span>
-          </button>
-        )}
+        {/* Upload Button & Last Updated */}
+        <div className="flex items-center gap-3 shrink-0">
+          {photos.length > 0 && latestPhotoUpdatedMs > 0 && (
+            <span className="text-xs font-mono tabular-nums text-[#737373]">
+              Last updated:{" "}
+              {new Date(latestPhotoUpdatedMs).toLocaleString("id-ID", {
+                day: "numeric",
+                month: "short",
+                year: "numeric",
+                hour: "2-digit",
+                minute: "2-digit",
+              })}
+            </span>
+          )}
+          {permissions.canManagePhotos && (
+            <button
+              onClick={() => setIsUploadModalOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold rounded-lg shadow-sm transition-all shrink-0"
+            >
+              <Camera className="w-3.5 h-3.5" />
+              <span>Upload Photos</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {errorMessage && (
@@ -321,10 +356,20 @@ export default function AssetPhotoGallery({
                     <span className="truncate" title={`Uploaded by ${photo.uploadedBy || "IT Admin"}`}>
                       {photo.uploadedBy || "IT Admin"}
                     </span>
-                    <span>
-                      {new Date(photo.createdAt).toLocaleDateString("id-ID", {
+                    <span
+                      className="font-mono tabular-nums shrink-0"
+                      title={`Updated: ${new Date(photo.updatedAt || photo.createdAt).toLocaleString("id-ID", {
+                        dateStyle: "medium",
+                        timeStyle: "short",
+                      })} · Uploaded: ${new Date(photo.createdAt).toLocaleString("id-ID", {
+                        dateStyle: "medium",
+                        timeStyle: "short",
+                      })}`}
+                    >
+                      {new Date(photo.updatedAt || photo.createdAt).toLocaleDateString("id-ID", {
                         day: "numeric",
                         month: "short",
+                        year: "numeric",
                       })}
                     </span>
                   </div>
@@ -361,6 +406,36 @@ export default function AssetPhotoGallery({
           }}
         />
       )}
+
+      {/* Delete Photo Confirmation */}
+      <ConfirmActionModal
+        isOpen={Boolean(photoPendingDelete)}
+        onClose={() => !deletingId && setPhotoPendingDelete(null)}
+        onConfirm={handleConfirmDeletePhoto}
+        loading={Boolean(deletingId)}
+        tone="danger"
+        icon={<Trash2 className="w-5 h-5" />}
+        title="Delete asset photo"
+        description="This permanently removes the photo from storage and detaches it from the asset record."
+        confirmLabel="Delete photo"
+      >
+        {photoPendingDelete && (
+          <>
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-xs font-medium text-[#525252]">Filename</span>
+              <span className="text-xs font-mono text-[#171717] truncate max-w-[240px] text-right">
+                {photoPendingDelete.originalFilename}
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-xs font-medium text-[#525252]">Category</span>
+              <span className="text-xs font-medium text-[#171717] text-right">
+                {CATEGORY_LABELS[photoPendingDelete.category] || photoPendingDelete.category}
+              </span>
+            </div>
+          </>
+        )}
+      </ConfirmActionModal>
     </div>
   );
 }

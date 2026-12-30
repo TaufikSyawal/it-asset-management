@@ -19,6 +19,7 @@ import {
 } from "recharts";
 import { OverviewSkeleton } from "@/frontend/components/ui/Skeleton";
 import { EntityBadge } from "@/frontend/components/ui/EntityBadge";
+import { sortByEntityOrder } from "@/shared/format";
 import {
   CHART_COLORS,
   CONDITION_COLORS,
@@ -91,7 +92,7 @@ export default function ManagementOverview({
   const conditionMap = normalizeConditionMap(safeStats.byCondition);
   const poorOrDamaged = (conditionMap.POOR || 0) + (conditionMap.DAMAGED || 0);
 
-  const companyData = (safeStats.byCompany || []).map((c: any, idx: number) => ({
+  const companyData = sortByEntityOrder(safeStats.byCompany || []).map((c: any, idx: number) => ({
     code: c.code,
     name: c.name || c.code,
     count: Number(c.count) || 0,

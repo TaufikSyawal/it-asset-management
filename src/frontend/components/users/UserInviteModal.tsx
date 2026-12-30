@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { inviteUser } from "@/frontend/services/userManagementService";
-import { Mail, ShieldCheck, X } from "lucide-react";
+import { AlertCircle, Mail, ShieldCheck, X } from "lucide-react";
 
 interface UserInviteModalProps {
   isOpen: boolean;
@@ -18,11 +18,13 @@ export default function UserInviteModal({
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteName, setInviteName] = useState("");
   const [sendingInvite, setSendingInvite] = useState(false);
+  const [inlineError, setInlineError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isOpen) {
       setInviteEmail("");
       setInviteName("");
+      setInlineError(null);
     }
   }, [isOpen]);
 
@@ -33,6 +35,7 @@ export default function UserInviteModal({
     if (!inviteEmail) return;
 
     setSendingInvite(true);
+    setInlineError(null);
     try {
       const res = await inviteUser({
         email: inviteEmail.trim(),
@@ -48,7 +51,7 @@ export default function UserInviteModal({
       setInviteName("");
       onClose();
     } catch (err: any) {
-      alert(err.message || "Failed to invite user.");
+      setInlineError(err.message || "Failed to invite user.");
     } finally {
       setSendingInvite(false);
     }
@@ -72,6 +75,16 @@ export default function UserInviteModal({
         </div>
 
         <form onSubmit={handleSubmit} className="p-6 space-y-4 text-xs">
+          {inlineError && (
+            <div
+              role="alert"
+              className="bg-[#FFEDEB] border border-[#E51227]/30 rounded-md p-2.5 flex items-start gap-2"
+            >
+              <AlertCircle className="w-4 h-4 text-[#E51227] shrink-0 mt-0.5" />
+              <p className="text-xs text-[#930012]">{inlineError}</p>
+            </div>
+          )}
+
           <div className="p-3 bg-[#EEF2FC] border border-[#3C61BE]/20 rounded-lg text-[#283890] space-y-1">
             <div className="flex items-center gap-1.5 font-semibold">
               <ShieldCheck className="w-4 h-4 text-[#3C61BE]" />

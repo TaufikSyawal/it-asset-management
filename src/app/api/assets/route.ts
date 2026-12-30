@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/backend/prisma";
 import { getSession } from "@/backend/auth";
 import { ROLE_PERMISSIONS, sanitizeAssetForRole } from "@/shared/permissions";
+import { sortByEntityOrder } from "@/shared/format";
 
 export async function GET(request: Request) {
   try {
@@ -196,10 +197,12 @@ export async function GET(request: Request) {
       existing.count++;
       companyCountMap.set(code, existing);
     }
-    const byCompany = Array.from(companyCountMap.values()).map((c) => ({
-      ...c,
-      percentage: totalCount > 0 ? Math.round((c.count / totalCount) * 100) : 0,
-    }));
+    const byCompany = sortByEntityOrder(
+      Array.from(companyCountMap.values()).map((c) => ({
+        ...c,
+        percentage: totalCount > 0 ? Math.round((c.count / totalCount) * 100) : 0,
+      }))
+    );
 
     // Grouping by Category
     const categoryCountMap = new Map<string, number>();

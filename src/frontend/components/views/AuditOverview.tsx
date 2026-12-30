@@ -21,6 +21,7 @@ import { OverviewSkeleton } from "@/frontend/components/ui/Skeleton";
 import { EntityBadge } from "@/frontend/components/ui/EntityBadge";
 import { CHART_COLORS, ChartTooltip } from "@/frontend/components/charts/ChartPrimitives";
 import { computeAuditIntegrityScore, computeEntityVerificationRate } from "@/shared/audit";
+import { sortByEntityOrder } from "@/shared/format";
 
 interface AuditOverviewProps {
   assets: AssetDTO[];
@@ -98,7 +99,8 @@ export default function AuditOverview({
     missingAssets,
   });
 
-  const entityAuditData = companies.map((comp) => {
+  const orderedCompanies = sortByEntityOrder(companies);
+  const entityAuditData = orderedCompanies.map((comp) => {
     const compAssets = assets.filter(
       (a) => a.companyId === comp.id || a.company?.id === comp.id
     );

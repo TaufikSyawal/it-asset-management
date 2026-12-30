@@ -428,11 +428,15 @@ export async function deleteStockOpnameSession(sessionId: string): Promise<{ suc
 /**
  * Client-side Stock Opname Excel Report Generation
  */
-export async function exportStockOpnameToExcel(sessionId: string): Promise<void> {
+export async function exportStockOpnameToExcel(
+  sessionId: string
+): Promise<{ success: boolean; error?: string }> {
   const session = await getStockOpnameSessionDetails(sessionId);
   if (!session) {
-    alert("Could not load session details for export.");
-    return;
+    return {
+      success: false,
+      error: "Could not load session details for export.",
+    };
   }
 
   const rows = (session.items || []).map((item, idx) => ({
@@ -463,5 +467,6 @@ export async function exportStockOpnameToExcel(sessionId: string): Promise<void>
 
   const filename = `Stock_Opname_${session.sessionNumber}_${new Date().toISOString().slice(0, 10)}.xlsx`;
   XLSX.writeFile(workbook, filename);
+  return { success: true };
 }
 

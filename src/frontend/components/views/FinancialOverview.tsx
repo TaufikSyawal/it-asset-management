@@ -17,10 +17,11 @@ import {
   Cell,
 } from "recharts";
 import { OverviewSkeleton } from "@/frontend/components/ui/Skeleton";
-import { sanitizeExcelRows } from "@/shared/format";
+import { sanitizeExcelRows, sortByEntityOrder } from "@/shared/format";
 import { calculateMonthlyDepreciation } from "@/shared/depreciation";
 import { Select } from "@/frontend/components/ui/Select";
 import { EntityBadge, getEntityColor } from "@/frontend/components/ui/EntityBadge";
+import { Icon } from "@/frontend/components/ui/Icon";
 import {
   CHART_COLORS,
   ChartTooltip,
@@ -37,6 +38,7 @@ interface FinancialOverviewProps {
   companies: CompanyDTO[];
   selectedCompanyName?: string;
   onNavigateToInventory?: () => void;
+  onOpenImport?: () => void;
   onReturnToLanding?: () => void;
 }
 
@@ -47,6 +49,7 @@ export default function FinancialOverview({
   companies,
   selectedCompanyName = "All Entities",
   onNavigateToInventory,
+  onOpenImport,
   onReturnToLanding,
 }: FinancialOverviewProps) {
   const permissions = ROLE_PERMISSIONS[currentRole];
@@ -88,10 +91,11 @@ export default function FinancialOverview({
     0
   );
 
+  const orderedCompanies = sortByEntityOrder(companies);
   const visibleCompanies =
     selectedEntity === "ALL"
-      ? companies
-      : companies.filter((c) => c.id === selectedEntity);
+      ? orderedCompanies
+      : orderedCompanies.filter((c) => c.id === selectedEntity);
 
   const companyValuations = visibleCompanies.map((c) => {
     const compAssets = filteredAssets.filter(
@@ -175,8 +179,8 @@ export default function FinancialOverview({
             aria-label="Filter by entity"
             className="min-w-[200px]"
             options={[
-              { value: "ALL", label: `All entities (${companies.length})` },
-              ...companies.map((c) => ({
+              { value: "ALL", label: `All entities (${orderedCompanies.length})` },
+              ...orderedCompanies.map((c) => ({
                 value: c.id,
                 label: `${c.code} - ${c.name}`,
               })),
@@ -185,23 +189,37 @@ export default function FinancialOverview({
           <span className="text-[13px] text-[#525252]">{selectedCompanyName}</span>
         </div>
 
-        {permissions.canExportAssets && (
-          <button
-            type="button"
-            onClick={exportFinancialLedger}
-            className="h-8 px-3 bg-[#5B0017] hover:bg-[#881237] active:scale-[0.98] text-white rounded-md text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors duration-150 shrink-0"
-            title="Download detailed Excel financial schedule"
-          >
-            <FileSpreadsheet className="w-4 h-4" strokeWidth={1.75} />
-            <span>Export Excel</span>
-          </button>
-        )}
+        <div className="flex items-center gap-2 shrink-0">
+          {permissions.canImportAssets && onOpenImport && (
+            <button
+              type="button"
+              onClick={onOpenImport}
+              className="h-8 px-3 bg-white border border-[#E5E5E5] hover:bg-[#F5F5F5] text-[#171717] rounded-md text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors duration-150 shrink-0"
+              title="Batch import inventory from Excel"
+            >
+              <Icon name="upload" size="compact" decorative className="text-[#525252]" />
+              <span>Import Excel</span>
+            </button>
+          )}
+
+          {permissions.canExportAssets && (
+            <button
+              type="button"
+              onClick={exportFinancialLedger}
+              className="h-8 px-3 bg-[#5B0017] hover:bg-[#881237] active:scale-[0.98] text-white rounded-md text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors duration-150 shrink-0"
+              title="Download detailed Excel financial schedule"
+            >
+              <FileSpreadsheet className="w-4 h-4" strokeWidth={1.75} />
+              <span>Export Excel</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {/* 2. 4-Column KPI Cards */}
       <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch">
         <div className="bg-white rounded-lg border border-[#E5E5E5] p-5 flex flex-col justify-between gap-3">
-          <dt className="text-sm leading-5 tracking-[-0.01em] font-semibold text-[#171717]">Acquisition cost (Capex)</dt>
+          <dt className="text-sm leading-5 tracking-[-0.01em] font-semibold text-[#171717]">Acquisition cost (CapEx)</dt>
           <div>
             <dd className="text-[20px] leading-[26px] tracking-[-0.01em] font-semibold font-mono tabular-nums text-[#171717]">
               {formatFullIDR(totalPurchaseCost)}
@@ -257,7 +275,7 @@ export default function FinancialOverview({
             <div className="flex items-center gap-3 text-xs font-medium text-[#525252]">
               <span className="flex items-center gap-1.5">
                 <span className="w-2.5 h-2.5 rounded-[4px] bg-[#5B0017]" />
-                <span>Capex</span>
+                <span>CapEx</span>
               </span>
               <span className="flex items-center gap-1.5">
                 <span className="w-2.5 h-2.5 rounded-[4px] bg-[#097350]" />
@@ -296,7 +314,7 @@ export default function FinancialOverview({
                 />
                 <Bar
                   dataKey="cost"
-                  name="Capex"
+                  name="CapEx"
                   fill={CHART_COLORS.burgundy}
                   radius={[4, 4, 0, 0]}
                   barSize={18}
@@ -325,7 +343,7 @@ export default function FinancialOverview({
 
         <div className="lg:col-span-5 bg-white rounded-lg border border-[#E5E5E5] p-5 flex flex-col justify-between gap-4">
           <h2 className="text-[15px] leading-[22px] tracking-[-0.01em] font-semibold text-[#171717]">
-            Capex by category
+            CapEx by category
           </h2>
 
           {categoryChartData.length === 0 ? (
@@ -362,7 +380,7 @@ export default function FinancialOverview({
                   />
                   <Bar
                     dataKey="cost"
-                    name="Capex"
+                    name="CapEx"
                     radius={[0, 4, 4, 0]}
                     barSize={16}
                     isAnimationActive={false}
@@ -397,7 +415,7 @@ export default function FinancialOverview({
 
             <div className="flex flex-col gap-1.5 text-[13px]">
               <div className="flex items-baseline justify-between gap-2">
-                <span className="text-[#525252]">Capex</span>
+                <span className="text-[#525252]">CapEx</span>
                 <span className="text-sm font-semibold font-mono tabular-nums text-[#171717]">
                   {formatFullIDR(c.cost)}
                 </span>

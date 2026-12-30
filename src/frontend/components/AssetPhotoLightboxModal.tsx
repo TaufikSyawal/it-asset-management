@@ -13,6 +13,8 @@ import {
   Trash2,
 } from "lucide-react";
 import { CATEGORY_LABELS, CATEGORY_COLORS } from "./AssetPhotoGallery";
+import ConfirmActionModal from "@/frontend/components/ui/ConfirmActionModal";
+import { useToast } from "@/frontend/components/ui/ToastProvider";
 
 interface AssetPhotoLightboxModalProps {
   photo: AssetPhotoDTO | null;
@@ -34,7 +36,9 @@ export default function AssetPhotoLightboxModal({
   const permissions = ROLE_PERMISSIONS[currentRole];
   const [activePhoto, setActivePhoto] = useState<AssetPhotoDTO | null>(photo);
   const [deleting, setDeleting] = useState(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [settingPrimary, setSettingPrimary] = useState(false);
+  const toast = useToast();
 
   useEffect(() => {
     setActivePhoto(photo);
@@ -74,19 +78,22 @@ export default function AssetPhotoLightboxModal({
       }
 
       setActivePhoto({ ...activePhoto, isPrimary: true });
+      toast.success("Primary photo updated", activePhoto.originalFilename);
       onPhotoUpdated?.();
     } catch (err: any) {
-      alert(err.message || "Failed to update primary status");
+      toast.error("Failed to update primary status", err.message || "Unexpected error.");
     } finally {
       setSettingPrimary(false);
     }
   };
 
-  const handleDelete = async () => {
+  const handleDelete = () => {
     if (!permissions.canManagePhotos) return;
-    if (!confirm(`Are you sure you want to permanently delete "${activePhoto.originalFilename}"?`)) {
-      return;
-    }
+    setConfirmDeleteOpen(true);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!permissions.canManagePhotos) return;
 
     setDeleting(true);
     try {
@@ -101,10 +108,12 @@ export default function AssetPhotoLightboxModal({
         throw new Error(res.error || "Failed to delete photo");
       }
 
+      setConfirmDeleteOpen(false);
+      toast.success("Photo deleted", activePhoto.originalFilename);
       onPhotoUpdated?.();
       onClose();
     } catch (err: any) {
-      alert(err.message || "Failed to delete photo");
+      toast.error("Failed to delete photo", err.message || "Unexpected error.");
     } finally {
       setDeleting(false);
     }
@@ -114,7 +123,7 @@ export default function AssetPhotoLightboxModal({
 
   return (
     <div
-      className="fixed inset-0 z-70 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-3 animate-in fade-in duration-150"
+      className="fixed inset-0 z-[70] bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-3"
       onClick={onClose}
     >
       <div
@@ -201,9 +210,19 @@ export default function AssetPhotoLightboxModal({
               </span>
               <span>•</span>
               <span>
-                Date:{" "}
+                Uploaded:{" "}
                 <b className="text-slate-300">
                   {new Date(activePhoto.createdAt).toLocaleString("id-ID", {
+                    dateStyle: "medium",
+                    timeStyle: "short",
+                  })}
+                </b>
+              </span>
+              <span>•</span>
+              <span>
+                Updated:{" "}
+                <b className="text-slate-300">
+                  {new Date(activePhoto.updatedAt || activePhoto.createdAt).toLocaleString("id-ID", {
                     dateStyle: "medium",
                     timeStyle: "short",
                   })}
@@ -249,6 +268,33 @@ export default function AssetPhotoLightboxModal({
             </div>
           )}
         </div>
+      </div>
+
+      <div onClick={(e) => e.stopPropagation()}>
+        <ConfirmActionModal
+          isOpen={confirmDeleteOpen}
+          onClose={() => !deleting && setConfirmDeleteOpen(false)}
+          onConfirm={handleConfirmDelete}
+          loading={deleting}
+          tone="danger"
+          icon={<Trash2 className="w-5 h-5" />}
+          title="Delete asset photo"
+          description="This permanently removes the photo from storage and detaches it from the asset record."
+          confirmLabel="Delete photo"
+        >
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-xs font-medium text-[#525252]">Filename</span>
+            <span className="text-xs font-mono text-[#171717] truncate max-w-[240px] text-right">
+              {activePhoto.originalFilename}
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-xs font-medium text-[#525252]">Category</span>
+            <span className="text-xs font-medium text-[#171717] text-right">
+              {CATEGORY_LABELS[activePhoto.category] || activePhoto.category}
+            </span>
+          </div>
+        </ConfirmActionModal>
       </div>
     </div>
   );

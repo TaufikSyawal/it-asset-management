@@ -150,17 +150,6 @@ export default function ITOperationsOverview({
             </button>
           )}
 
-          {permissions.canImportAssets && (
-            <button
-              type="button"
-              onClick={onOpenImport}
-              className="xl:hidden h-8 px-3 bg-white border border-[#E5E5E5] hover:bg-[#F5F5F5] text-[#171717] rounded-md text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors duration-150"
-            >
-              <Icon name="upload" size="md" decorative className="text-[#525252]" />
-              <span>Import Excel</span>
-            </button>
-          )}
-
           {permissions.canManageStockOpname && (
             <button
               type="button"
@@ -372,206 +361,205 @@ export default function ITOperationsOverview({
         </div>
       </div>
 
-      {/* 4. Operational Feed Table (7) & Task Queue (5) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-        <div className="lg:col-span-7 bg-white rounded-lg border border-[#E5E5E5] overflow-hidden flex flex-col">
-          <div className="px-5 py-4 border-b border-[#E5E5E5] flex items-center justify-between gap-3">
-            <h2 className="text-[15px] leading-[22px] tracking-[-0.01em] font-semibold text-[#171717]">
-              Recent handover log
-            </h2>
-            <button
-              type="button"
-              onClick={() => onNavigateToInventory({ status: "ALL" })}
-              className="text-[13px] font-medium text-[#5B0017] hover:text-[#881237] transition-colors duration-150"
-            >
-              View inventory
-            </button>
-          </div>
+      {/* 4. Operational Task Queue (Full-Width) */}
+      <section className="bg-white rounded-lg border border-[#E5E5E5] overflow-hidden">
+        <div className="px-5 py-4 border-b border-[#E5E5E5] flex items-center justify-between gap-3">
+          <h2 className="text-[15px] leading-[22px] tracking-[-0.01em] font-semibold text-[#171717]">
+            Operational task queue
+          </h2>
+          <span className="text-xs font-mono tabular-nums text-[#737373]">
+            {safeStats.requiringAttention || 0} items
+          </span>
+        </div>
 
-          {recentList.length === 0 ? (
-            <p className="text-center py-10 text-xs text-[#737373]">No recent activity recorded</p>
-          ) : (
-            <div className="overflow-x-auto max-h-[380px] overflow-y-auto">
-              <table className="w-full text-left border-collapse">
-                <thead className="bg-[#F5F5F5] border-b border-[#E5E5E5] sticky top-0 z-10">
-                  <tr>
-                    <th className="py-3 pl-4 pr-2 text-xs font-medium text-[#525252] whitespace-nowrap">
-                      Asset tag
-                    </th>
-                    <th className="py-3 px-2 text-xs font-medium text-[#525252] whitespace-nowrap">
-                      Device name
-                    </th>
-                    <th className="py-3 px-2 text-xs font-medium text-[#525252] whitespace-nowrap">
-                      Entity
-                    </th>
-                    <th className="py-3 px-2 text-xs font-medium text-[#525252] whitespace-nowrap">
-                      Action
-                    </th>
-                    <th className="py-3 px-2 text-xs font-medium text-[#525252] whitespace-nowrap">
-                      Employee
-                    </th>
-                    <th className="py-3 pl-2 pr-4 text-right text-xs font-medium text-[#525252] whitespace-nowrap">
-                      Date
-                    </th>
+        {(safeStats.requiringAttention || 0) === 0 ? (
+          <div className="px-5 py-6 flex items-center gap-2.5 text-[13px] text-[#525252]">
+            <Icon name="circle-check" size="md" decorative className="text-[#097350]" />
+            <span>No pending diagnostics, duplicate tags, or audit flags.</span>
+          </div>
+        ) : (
+          <div className="divide-y divide-[#F0F0F0]">
+            {(safeStats.duplicateTags || 0) > 0 && (
+              <div className="px-5 py-3 hover:bg-[#F5F5F5] transition-colors duration-150 flex items-center justify-between gap-3">
+                <span className="text-[13px] text-[#171717] truncate">
+                  Duplicate tag verification
+                </span>
+                <div className="flex items-center gap-5 shrink-0">
+                  <span className="text-sm font-semibold font-mono tabular-nums text-[#E51227]">
+                    {safeStats.duplicateTags}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onNavigateToInventory({ duplicateOnly: true })}
+                    className="text-[13px] font-medium text-[#5B0017] hover:text-[#881237] transition-colors duration-150"
+                  >
+                    Verify
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {(safeStats.maintenance || 0) > 0 && (
+              <div className="px-5 py-3 hover:bg-[#F5F5F5] transition-colors duration-150 flex items-center justify-between gap-3">
+                <span className="text-[13px] text-[#171717] truncate">
+                  Hardware in maintenance bench
+                </span>
+                <div className="flex items-center gap-5 shrink-0">
+                  <span className="text-sm font-semibold font-mono tabular-nums text-[#B45309]">
+                    {safeStats.maintenance}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={onNavigateToMaintenance}
+                    className="text-[13px] font-medium text-[#5B0017] hover:text-[#881237] transition-colors duration-150"
+                  >
+                    Open bench
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {(safeStats.missingSerials || 0) > 0 && (
+              <div className="px-5 py-3 hover:bg-[#F5F5F5] transition-colors duration-150 flex items-center justify-between gap-3">
+                <span className="text-[13px] text-[#171717] truncate">
+                  Unrecorded serial numbers
+                </span>
+                <div className="flex items-center gap-5 shrink-0">
+                  <span className="text-sm font-semibold font-mono tabular-nums text-[#B45309]">
+                    {safeStats.missingSerials}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onNavigateToInventory({ needsAttention: true })}
+                    className="text-[13px] font-medium text-[#5B0017] hover:text-[#881237] transition-colors duration-150"
+                  >
+                    Inspect
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {(safeStats.missing || 0) > 0 && (
+              <div className="px-5 py-3 hover:bg-[#F5F5F5] transition-colors duration-150 flex items-center justify-between gap-3">
+                <span className="text-[13px] text-[#171717] truncate">Missing hardware</span>
+                <div className="flex items-center gap-5 shrink-0">
+                  <span className="text-sm font-semibold font-mono tabular-nums text-[#E51227]">
+                    {safeStats.missing}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onNavigateToInventory({ status: "MISSING" })}
+                    className="text-[13px] font-medium text-[#5B0017] hover:text-[#881237] transition-colors duration-150"
+                  >
+                    Resolve
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {poorOrDamaged > 0 && (
+              <div className="px-5 py-3 hover:bg-[#F5F5F5] transition-colors duration-150 flex items-center justify-between gap-3">
+                <span className="text-[13px] text-[#171717] truncate">
+                  Poor or damaged hardware
+                </span>
+                <div className="flex items-center gap-5 shrink-0">
+                  <span className="text-sm font-semibold font-mono tabular-nums text-[#C2410C]">
+                    {poorOrDamaged}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onNavigateToInventory({ needsAttention: true })}
+                    className="text-[13px] font-medium text-[#5B0017] hover:text-[#881237] transition-colors duration-150"
+                  >
+                    Review
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+
+      {/* 5. Recent Handover Log (Full-Width) */}
+      <section className="bg-white rounded-lg border border-[#E5E5E5] overflow-hidden">
+        <div className="px-5 py-4 border-b border-[#E5E5E5] flex items-center justify-between gap-3">
+          <h2 className="text-[15px] leading-[22px] tracking-[-0.01em] font-semibold text-[#171717]">
+            Recent handover log
+          </h2>
+          <button
+            type="button"
+            onClick={() => onNavigateToInventory({ status: "ALL" })}
+            className="text-[13px] font-medium text-[#5B0017] hover:text-[#881237] transition-colors duration-150"
+          >
+            View inventory
+          </button>
+        </div>
+
+        {recentList.length === 0 ? (
+          <p className="text-center py-10 text-xs text-[#737373]">No recent activity recorded</p>
+        ) : (
+          <div className="overflow-x-auto max-h-[380px] overflow-y-auto">
+            <table className="w-full text-left border-collapse">
+              <thead className="bg-[#F5F5F5] border-b border-[#E5E5E5] sticky top-0 z-10">
+                <tr>
+                  <th className="py-3 pl-4 pr-2 text-xs font-medium text-[#525252] whitespace-nowrap">
+                    Asset tag
+                  </th>
+                  <th className="py-3 px-2 text-xs font-medium text-[#525252] whitespace-nowrap">
+                    Device name
+                  </th>
+                  <th className="py-3 px-2 text-xs font-medium text-[#525252] whitespace-nowrap">
+                    Entity
+                  </th>
+                  <th className="py-3 px-2 text-xs font-medium text-[#525252] whitespace-nowrap">
+                    Action
+                  </th>
+                  <th className="py-3 px-2 text-xs font-medium text-[#525252] whitespace-nowrap">
+                    Employee
+                  </th>
+                  <th className="py-3 pl-2 pr-4 text-right text-xs font-medium text-[#525252] whitespace-nowrap">
+                    Date
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#F0F0F0]">
+                {recentList.map((item) => (
+                  <tr
+                    key={item.id}
+                    onClick={() => item.asset?.id && onViewAssetDetails(item.asset.id)}
+                    className="hover:bg-[#F5F5F5] transition-colors duration-150 cursor-pointer"
+                  >
+                    <td className="py-3 pl-4 pr-2 text-sm font-semibold font-mono tabular-nums text-[#171717] whitespace-nowrap">
+                      {item.asset?.assetTag || "—"}
+                    </td>
+                    <td className="py-3 px-2 text-[13px] text-[#171717] max-w-[320px] truncate">
+                      {item.asset?.assetName || "—"}
+                    </td>
+                    <td className="py-3 px-2 whitespace-nowrap">
+                      <EntityBadge code={item.asset?.company?.code} size="xs" />
+                    </td>
+                    <td className="py-3 px-2 whitespace-nowrap">
+                      <span
+                        className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${
+                          ACTION_BADGE_STYLES[item.actionType] || "bg-[#F5F5F5] text-[#525252]"
+                        }`}
+                      >
+                        {item.actionType}
+                      </span>
+                    </td>
+                    <td className="py-3 px-2 text-[13px] text-[#525252] whitespace-nowrap">
+                      {item.employee ? item.employee.name : "Storage pool"}
+                    </td>
+                    <td className="py-3 pl-2 pr-4 text-right text-[13px] font-mono tabular-nums text-[#737373] whitespace-nowrap">
+                      {formatDate(item.assignedAt)}
+                    </td>
                   </tr>
-                </thead>
-                <tbody className="divide-y divide-[#F0F0F0]">
-                  {recentList.map((item) => (
-                    <tr
-                      key={item.id}
-                      onClick={() => item.asset?.id && onViewAssetDetails(item.asset.id)}
-                      className="hover:bg-[#F5F5F5] transition-colors duration-150 cursor-pointer"
-                    >
-                      <td className="py-3 pl-4 pr-2 text-sm font-semibold font-mono tabular-nums text-[#171717] whitespace-nowrap">
-                        {item.asset?.assetTag || "—"}
-                      </td>
-                      <td className="py-3 px-2 text-[13px] text-[#171717] max-w-[180px] truncate">
-                        {item.asset?.assetName || "—"}
-                      </td>
-                      <td className="py-3 px-2 whitespace-nowrap">
-                        <EntityBadge code={item.asset?.company?.code} size="xs" />
-                      </td>
-                      <td className="py-3 px-2 whitespace-nowrap">
-                        <span
-                          className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${
-                            ACTION_BADGE_STYLES[item.actionType] || "bg-[#F5F5F5] text-[#525252]"
-                          }`}
-                        >
-                          {item.actionType}
-                        </span>
-                      </td>
-                      <td className="py-3 px-2 text-[13px] text-[#525252] whitespace-nowrap">
-                        {item.employee ? item.employee.name : "Storage pool"}
-                      </td>
-                      <td className="py-3 pl-2 pr-4 text-right text-[13px] font-mono tabular-nums text-[#737373] whitespace-nowrap">
-                        {formatDate(item.assignedAt)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-
-        <div className="lg:col-span-5 bg-white rounded-lg border border-[#E5E5E5] overflow-hidden flex flex-col">
-          <div className="px-5 py-4 border-b border-[#E5E5E5] flex items-center justify-between gap-3">
-            <h2 className="text-[15px] leading-[22px] tracking-[-0.01em] font-semibold text-[#171717]">
-              Operational task queue
-            </h2>
-            <span className="text-xs font-mono tabular-nums text-[#737373]">
-              {safeStats.requiringAttention || 0} items
-            </span>
+                ))}
+              </tbody>
+            </table>
           </div>
-
-          {(safeStats.requiringAttention || 0) === 0 ? (
-            <div className="px-5 py-6 flex items-center gap-2.5 text-[13px] text-[#525252]">
-              <Icon name="circle-check" size="md" decorative className="text-[#097350]" />
-              <span>No pending diagnostics, duplicate tags, or audit flags.</span>
-            </div>
-          ) : (
-            <div className="divide-y divide-[#F0F0F0] flex-1">
-              {(safeStats.duplicateTags || 0) > 0 && (
-                <div className="px-5 py-3 hover:bg-[#F5F5F5] transition-colors duration-150 flex items-center justify-between gap-3">
-                  <span className="text-[13px] text-[#171717] truncate">
-                    Duplicate tag verification
-                  </span>
-                  <div className="flex items-center gap-5 shrink-0">
-                    <span className="text-sm font-semibold font-mono tabular-nums text-[#E51227]">
-                      {safeStats.duplicateTags}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => onNavigateToInventory({ duplicateOnly: true })}
-                      className="text-[13px] font-medium text-[#5B0017] hover:text-[#881237] transition-colors duration-150"
-                    >
-                      Verify
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {(safeStats.maintenance || 0) > 0 && (
-                <div className="px-5 py-3 hover:bg-[#F5F5F5] transition-colors duration-150 flex items-center justify-between gap-3">
-                  <span className="text-[13px] text-[#171717] truncate">
-                    Hardware in maintenance bench
-                  </span>
-                  <div className="flex items-center gap-5 shrink-0">
-                    <span className="text-sm font-semibold font-mono tabular-nums text-[#B45309]">
-                      {safeStats.maintenance}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={onNavigateToMaintenance}
-                      className="text-[13px] font-medium text-[#5B0017] hover:text-[#881237] transition-colors duration-150"
-                    >
-                      Open bench
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {(safeStats.missingSerials || 0) > 0 && (
-                <div className="px-5 py-3 hover:bg-[#F5F5F5] transition-colors duration-150 flex items-center justify-between gap-3">
-                  <span className="text-[13px] text-[#171717] truncate">
-                    Unrecorded serial numbers
-                  </span>
-                  <div className="flex items-center gap-5 shrink-0">
-                    <span className="text-sm font-semibold font-mono tabular-nums text-[#B45309]">
-                      {safeStats.missingSerials}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => onNavigateToInventory({ needsAttention: true })}
-                      className="text-[13px] font-medium text-[#5B0017] hover:text-[#881237] transition-colors duration-150"
-                    >
-                      Inspect
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {(safeStats.missing || 0) > 0 && (
-                <div className="px-5 py-3 hover:bg-[#F5F5F5] transition-colors duration-150 flex items-center justify-between gap-3">
-                  <span className="text-[13px] text-[#171717] truncate">Missing hardware</span>
-                  <div className="flex items-center gap-5 shrink-0">
-                    <span className="text-sm font-semibold font-mono tabular-nums text-[#E51227]">
-                      {safeStats.missing}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => onNavigateToInventory({ status: "MISSING" })}
-                      className="text-[13px] font-medium text-[#5B0017] hover:text-[#881237] transition-colors duration-150"
-                    >
-                      Resolve
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {poorOrDamaged > 0 && (
-                <div className="px-5 py-3 hover:bg-[#F5F5F5] transition-colors duration-150 flex items-center justify-between gap-3">
-                  <span className="text-[13px] text-[#171717] truncate">
-                    Poor or damaged hardware
-                  </span>
-                  <div className="flex items-center gap-5 shrink-0">
-                    <span className="text-sm font-semibold font-mono tabular-nums text-[#C2410C]">
-                      {poorOrDamaged}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => onNavigateToInventory({ needsAttention: true })}
-                      className="text-[13px] font-medium text-[#5B0017] hover:text-[#881237] transition-colors duration-150"
-                    >
-                      Review
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-      </div>
+        )}
+      </section>
     </div>
   );
 }
