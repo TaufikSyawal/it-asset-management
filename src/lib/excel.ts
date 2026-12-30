@@ -43,7 +43,36 @@ function toIsoDate(value: unknown): string {
 
   const text = String(value ?? "").trim();
   const dmy = text.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
-  return dmy ? `${dmy[3]}-${pad(Number(dmy[2]))}-${pad(Number(dmy[1]))}` : text;
+  if (dmy) {
+    const year = Number(dmy[3]);
+    const month = Number(dmy[2]);
+    const day = Number(dmy[1]);
+    const date = new Date(Date.UTC(year, month - 1, day));
+    return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
+      ? `${year}-${pad(month)}-${pad(day)}`
+      : text;
+  }
+  return text;
+}
+
+function parseLocalizedAmount(value: string): number | undefined {
+  const cleaned = value.replace(/[^0-9,.-]/g, "");
+  if (!cleaned || !/[0-9]/.test(cleaned)) return undefined;
+  const comma = cleaned.lastIndexOf(",");
+  const dot = cleaned.lastIndexOf(".");
+  let normalized = cleaned;
+  if (comma >= 0 && dot >= 0) {
+    const decimalSeparator = comma > dot ? "," : ".";
+    const groupingSeparator = decimalSeparator === "," ? /\./g : /,/g;
+    normalized = cleaned.replace(groupingSeparator, "").replace(decimalSeparator, ".");
+  } else if (comma >= 0 || dot >= 0) {
+    const separator = comma >= 0 ? "," : ".";
+    const pieces = cleaned.split(separator);
+    const isGroupedInteger = pieces.length > 1 && pieces.slice(1).every((piece) => piece.length === 3);
+    normalized = isGroupedInteger ? pieces.join("") : cleaned.replace(separator, ".");
+  }
+  const parsed = Number(normalized);
+  return Number.isFinite(parsed) ? parsed : undefined;
 }
 
 export function parseExcelInventory(buffer: ArrayBuffer | Buffer): {
@@ -136,14 +165,29 @@ export function parseExcelInventory(buffer: ArrayBuffer | Buffer): {
     // Financial parse
     let purchaseCost: number | undefined;
     if (purchaseCostRaw) {
-      const cleanNum = parseFloat(purchaseCostRaw.replace(/[^0-9.-]/g, ""));
-      if (!isNaN(cleanNum)) purchaseCost = cleanNum;
+      purchaseCost = parseLocalizedAmount(purchaseCostRaw);
+      if (purchaseCost === undefined || purchaseCost < 0) {
+        errors.push(`Invalid Purchase Cost "${purchaseCostRaw}"; enter a non-negative amount.`);
+      }
     }
 
     let usefulLifeMonths: number | undefined;
     if (usefulLifeRaw) {
-      const cleanMonths = parseInt(usefulLifeRaw.replace(/[^0-9]/g, ""), 10);
-      if (!isNaN(cleanMonths)) usefulLifeMonths = cleanMonths;
+      const cleanMonths = Number(usefulLifeRaw);
+      if (!Number.isInteger(cleanMonths) || cleanMonths < 1) {
+        errors.push(`Invalid Useful Life "${usefulLifeRaw}"; enter a positive whole number of months.`);
+      } else {
+        usefulLifeMonths = cleanMonths;
+      }
+    }
+    if (purchaseDateRaw && /^\d{4}-\d{2}-\d{2}$/.test(purchaseDateRaw)) {
+      const [year, month, day] = purchaseDateRaw.split("-").map(Number);
+      const date = new Date(Date.UTC(year, month - 1, day));
+      if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) {
+        errors.push(`Invalid Purchase Date "${purchaseDateRaw}".`);
+      }
+    } else if (purchaseDateRaw) {
+      errors.push(`Invalid Purchase Date "${purchaseDateRaw}"; use DD/MM/YYYY or a valid Excel date.`);
     }
 
     rows.push({

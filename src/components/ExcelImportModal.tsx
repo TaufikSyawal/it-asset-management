@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useState } from "react";
 import { X, Upload, FileSpreadsheet, CheckCircle2, AlertTriangle, Download, RefreshCw } from "lucide-react";
 import { parseExcelFileForPreview, executeBatchImport, downloadExcelTemplate } from "@/services/excelService";
 
@@ -20,18 +20,6 @@ export default function ExcelImportModal({
   const [previewData, setPreviewData] = useState<any | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [importResult, setImportResult] = useState<any | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    setFile(null);
-    setPreviewData(null);
-    setError(null);
-    setImportResult(null);
-    setLoading(false);
-    if (fileInputRef.current) fileInputRef.current.value = "";
-  }, [isOpen]);
-
   if (!isOpen) return null;
 
   const handleFileChange = async (selectedFile: File) => {
@@ -43,25 +31,13 @@ export default function ExcelImportModal({
 
     try {
       const parsed = await parseExcelFileForPreview(selectedFile);
-      const tagCounts = new Map<string, number>();
-      for (const row of parsed.rows) {
-        const tag = row.assetTag.trim().toUpperCase();
-        if (tag) tagCounts.set(tag, (tagCounts.get(tag) || 0) + 1);
-      }
-      const duplicateTags = new Set(
-        [...tagCounts.entries()].filter(([, count]) => count > 1).map(([tag]) => tag)
-      );
-      const rows = parsed.rows.map((row) => ({
-        ...row,
-        isDuplicateTag: !!row.assetTag && duplicateTags.has(row.assetTag.trim().toUpperCase()),
-      }));
       setPreviewData({
         totalRows: parsed.totalRows,
         validRows: parsed.validRows,
         invalidRows: parsed.invalidRows,
-        duplicateTagsCount: duplicateTags.size,
-        preview: rows.slice(0, 50),
-        rows,
+        duplicateTagsCount: 0,
+        preview: parsed.rows.slice(0, 50),
+        rows: parsed.rows,
       });
     } catch (err: any) {
       setError(err.message || "Failed to parse Excel spreadsheet");
@@ -115,7 +91,6 @@ export default function ExcelImportModal({
           </div>
           <button
             onClick={onClose}
-            disabled={loading}
             className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-200/60 transition-colors"
           >
             <X className="w-5 h-5" />
@@ -157,26 +132,15 @@ export default function ExcelImportModal({
           ) : (
             <>
               {/* Upload Dropzone */}
-              <div
-                className="border-2 border-dashed border-slate-200 hover:border-brand-500 rounded-2xl p-6 text-center transition-colors bg-slate-50/50"
-                onDragOver={(e) => { e.preventDefault(); }}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  const droppedFile = e.dataTransfer.files?.[0];
-                  if (droppedFile && !loading) handleFileChange(droppedFile);
-                }}
-              >
+              <div className="border-2 border-dashed border-slate-200 hover:border-brand-500 rounded-2xl p-6 text-center transition-colors bg-slate-50/50">
                 <input
-                  ref={fileInputRef}
                   type="file"
                   id="excelFileInput"
                   accept=".xlsx, .xls, .csv"
                   className="hidden"
-                  disabled={loading}
                   onChange={(e) => {
                     const f = e.target.files?.[0];
                     if (f) handleFileChange(f);
-                    e.target.value = "";
                   }}
                 />
                 <label htmlFor="excelFileInput" className="cursor-pointer block">
@@ -246,7 +210,7 @@ export default function ExcelImportModal({
                         </thead>
                         <tbody className="divide-y divide-slate-100">
                           {previewData.preview.map((r: any) => (
-                            <tr key={r.rowNumber} className={!r.isValid ? "bg-rose-50/60" : r.isDuplicateTag ? "bg-amber-50/50" : ""}>
+                            <tr key={r.rowNumber} className={r.isDuplicateTag ? "bg-amber-50/50" : ""}>
                               <td className="p-2 font-mono text-[11px] text-slate-400">#{r.rowNumber}</td>
                               <td className="p-2 font-mono font-bold text-slate-900">
                                 {r.assetTag}
@@ -256,10 +220,7 @@ export default function ExcelImportModal({
                                   </span>
                                 )}
                               </td>
-                              <td className="p-2 font-medium text-slate-800">
-                                {r.assetName}
-                                {!r.isValid && <span className="block text-[10px] font-medium text-rose-700">{r.errors.join(", ")}</span>}
-                              </td>
+                              <td className="p-2 font-medium text-slate-800">{r.assetName}</td>
                               <td className="p-2 font-bold text-slate-700">{r.companyCode}</td>
                               <td className="p-2 text-slate-500 text-[11px]">
                                 {r.cpu} • {r.ram}
@@ -286,7 +247,6 @@ export default function ExcelImportModal({
               <button
                 type="button"
                 onClick={onClose}
-                disabled={loading}
                 className="px-4 py-2 text-xs font-semibold text-slate-600 hover:text-slate-900 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors"
               >
                 Cancel

@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { getSession } from "@/lib/auth";
 import { ROLE_PERMISSIONS } from "@/lib/permissions";
 import { storageProvider, deleteStorageKeysWithRetry } from "@/lib/storage";
+import { getAllowedCompanyIds } from "@/lib/companyScope";
 
 export async function GET(
   request: Request,
@@ -11,6 +12,7 @@ export async function GET(
   try {
     const session = await getSession();
     const permissions = ROLE_PERMISSIONS[session.role];
+    const allowedCompanyIds = getAllowedCompanyIds(session);
 
     if (!permissions.canViewAssets && !permissions.restrictedToOwnAssets) {
       return NextResponse.json({ error: "Forbidden: You do not have permission to view assets." }, { status: 403 });
@@ -18,11 +20,14 @@ export async function GET(
 
     const asset = await prisma.asset.findUnique({
       where: { id: params.id },
-      select: { id: true, assignedEmployeeId: true },
+      select: { id: true, assignedEmployeeId: true, companyId: true },
     });
 
     if (!asset) {
       return NextResponse.json({ error: "Asset not found" }, { status: 404 });
+    }
+    if (!permissions.restrictedToOwnAssets && allowedCompanyIds !== null && !allowedCompanyIds.includes(asset.companyId)) {
+      return NextResponse.json({ error: "Forbidden: You do not have access to this company." }, { status: 403 });
     }
 
     if (permissions.restrictedToOwnAssets && asset.assignedEmployeeId !== session.employeeId) {
@@ -76,6 +81,7 @@ export async function PATCH(
   try {
     const session = await getSession();
     const permissions = ROLE_PERMISSIONS[session.role];
+    const allowedCompanyIds = getAllowedCompanyIds(session);
 
     if (!permissions.canManagePhotos) {
       return NextResponse.json(
@@ -86,10 +92,14 @@ export async function PATCH(
 
     const photo = await prisma.assetPhoto.findUnique({
       where: { id: params.photoId },
+      include: { asset: { select: { companyId: true } } },
     });
 
     if (!photo || photo.assetId !== params.id) {
       return NextResponse.json({ error: "Photo not found" }, { status: 404 });
+    }
+    if (allowedCompanyIds !== null && !allowedCompanyIds.includes(photo.asset.companyId)) {
+      return NextResponse.json({ error: "Forbidden: You do not have access to this company." }, { status: 403 });
     }
 
     const body = await request.json();
@@ -151,6 +161,7 @@ export async function DELETE(
   try {
     const session = await getSession();
     const permissions = ROLE_PERMISSIONS[session.role];
+    const allowedCompanyIds = getAllowedCompanyIds(session);
 
     if (!permissions.canManagePhotos) {
       return NextResponse.json(
@@ -161,10 +172,14 @@ export async function DELETE(
 
     const photo = await prisma.assetPhoto.findUnique({
       where: { id: params.photoId },
+      include: { asset: { select: { companyId: true } } },
     });
 
     if (!photo || photo.assetId !== params.id) {
       return NextResponse.json({ error: "Photo not found" }, { status: 404 });
+    }
+    if (allowedCompanyIds !== null && !allowedCompanyIds.includes(photo.asset.companyId)) {
+      return NextResponse.json({ error: "Forbidden: You do not have access to this company." }, { status: 403 });
     }
 
     // Commit database state change atomically before deleting stored files

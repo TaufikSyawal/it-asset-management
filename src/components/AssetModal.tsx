@@ -125,7 +125,7 @@ export default function AssetModal({
       nextFieldErrors.assignedEmployeeId = "Choose an employee before setting this asset to In Use.";
     }
 
-    if (canEditFinancials) {
+    if (permissions.canViewFinancials) {
       const financialError = getAssetFinancialValidationError(
         formData.purchaseCost,
         formData.usefulLifeMonths
@@ -146,36 +146,14 @@ export default function AssetModal({
 
     setLoading(true);
     try {
-      const payload: Record<string, unknown> = {};
-      if (canEditHardware) {
-        Object.assign(payload, {
-          assetTag: formData.assetTag,
-          assetName: formData.assetName,
-          companyId: formData.companyId,
-          category: formData.category,
-          model: formData.model,
-          cpu: formData.cpu,
-          ram: formData.ram,
-          serialNumber: formData.serialNumber.trim() || null,
-          macAddress: formData.macAddress.trim() || null,
-          status: formData.status,
-          physicalCondition: formData.physicalCondition,
-          assignedEmployeeId: formData.assignedEmployeeId || null,
-          location: formData.location,
-          laptopCode: formData.laptopCode,
-          laptopAccount: formData.laptopAccount,
-          username: formData.username,
-          notes: formData.notes,
-        });
-      }
-      if (canEditFinancials) {
-        Object.assign(payload, {
-          purchaseDate: formData.purchaseDate,
-          purchaseCost: formData.purchaseCost.trim() === "" ? null : Number(formData.purchaseCost),
-          usefulLifeMonths: formData.usefulLifeMonths.trim() === "" ? null : Number(formData.usefulLifeMonths),
-          depreciationMethod: formData.depreciationMethod,
-        });
-      }
+      const payload = {
+        ...formData,
+        serialNumber: formData.serialNumber.trim() === "" ? null : formData.serialNumber.trim(),
+        macAddress: formData.macAddress.trim() === "" ? null : formData.macAddress.trim(),
+        assignedEmployeeId: formData.assignedEmployeeId === "" ? null : formData.assignedEmployeeId,
+        purchaseCost: formData.purchaseCost ? parseFloat(formData.purchaseCost) : null,
+        usefulLifeMonths: formData.usefulLifeMonths ? parseInt(formData.usefulLifeMonths, 10) : null,
+      };
 
       const result = isEditing && assetToEdit
         ? await updateAsset(assetToEdit.id, payload)
@@ -447,11 +425,9 @@ export default function AssetModal({
                   onChange={(e) => {
                     const status = e.target.value as AssetStatus;
                     const firstAvailableEmployee =
-                      employees.find(
-                        (employee) => employee.status !== "INACTIVE" && employee.companyId === formData.companyId
-                      ) || employees.find((employee) => employee.status !== "INACTIVE");
+                      employees.find((employee) => employee.status === "ACTIVE");
                     let assignedEmployeeId = formData.assignedEmployeeId;
-                    if (status === "AVAILABLE") {
+                    if (status === "AVAILABLE" || status === "MAINTENANCE" || status === "DISPOSED") {
                       assignedEmployeeId = "";
                     } else if (status === "IN_USE" && !assignedEmployeeId) {
                       assignedEmployeeId = firstAvailableEmployee?.id || "";
@@ -505,7 +481,7 @@ export default function AssetModal({
                   {formData.status !== "IN_USE" && (
                     <option value="">— Unassigned (Available in Pool) —</option>
                   )}
-                  {employees.filter((e) => e.status !== "INACTIVE" || e.id === formData.assignedEmployeeId).map((emp) => (
+                  {employees.filter((e) => e.status === "ACTIVE" || e.id === formData.assignedEmployeeId).map((emp) => (
                     <option key={emp.id} value={emp.id}>
                       {emp.name} ({emp.employeeId} - {emp.company?.code || "Entity"})
                     </option>
@@ -590,7 +566,6 @@ export default function AssetModal({
                   </label>
                   <input
                     type="date"
-                    disabled={!canEditFinancials}
                     value={formData.purchaseDate}
                     onChange={(e) => setFormData({ ...formData, purchaseDate: e.target.value })}
                     className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs focus:ring-2 focus:ring-brand-500 focus:outline-hidden"
@@ -605,7 +580,6 @@ export default function AssetModal({
                     type="number"
                     min="0"
                     step="0.01"
-                    disabled={!canEditFinancials}
                     aria-invalid={!!fieldErrors.purchaseCost}
                     aria-describedby={fieldErrors.purchaseCost ? "purchase-cost-error" : undefined}
                     value={formData.purchaseCost}
@@ -631,7 +605,6 @@ export default function AssetModal({
                     type="number"
                     min="1"
                     step="1"
-                    disabled={!canEditFinancials}
                     aria-invalid={!!fieldErrors.usefulLifeMonths}
                     aria-describedby={fieldErrors.usefulLifeMonths ? "useful-life-error" : undefined}
                     value={formData.usefulLifeMonths}
@@ -659,7 +632,6 @@ export default function AssetModal({
             </label>
             <textarea
               rows={2}
-              disabled={!canEditHardware}
               value={formData.notes}
               onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
               placeholder="e.g. Dual-monitor dock included; charger replacement provided."

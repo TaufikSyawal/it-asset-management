@@ -10,6 +10,7 @@ import {
   type ProcessedImageResult,
 } from "@/lib/storage";
 import { PhotoCategory } from "@/types";
+import { getAllowedCompanyIds } from "@/lib/companyScope";
 
 export async function GET(
   request: Request,
@@ -18,6 +19,7 @@ export async function GET(
   try {
     const session = await getSession();
     const permissions = ROLE_PERMISSIONS[session.role];
+    const allowedCompanyIds = getAllowedCompanyIds(session);
 
     if (!permissions.canViewAssets && !permissions.restrictedToOwnAssets) {
       return NextResponse.json({ error: "Forbidden: You do not have permission to view assets." }, { status: 403 });
@@ -25,11 +27,14 @@ export async function GET(
 
     const asset = await prisma.asset.findUnique({
       where: { id: params.id },
-      select: { id: true, assignedEmployeeId: true },
+      select: { id: true, assignedEmployeeId: true, companyId: true },
     });
 
     if (!asset) {
       return NextResponse.json({ error: "Asset not found" }, { status: 404 });
+    }
+    if (!permissions.restrictedToOwnAssets && allowedCompanyIds !== null && !allowedCompanyIds.includes(asset.companyId)) {
+      return NextResponse.json({ error: "Forbidden: You do not have access to this company." }, { status: 403 });
     }
 
     if (permissions.restrictedToOwnAssets && asset.assignedEmployeeId !== session.employeeId) {
@@ -65,6 +70,7 @@ export async function POST(
   try {
     const session = await getSession();
     const permissions = ROLE_PERMISSIONS[session.role];
+    const allowedCompanyIds = getAllowedCompanyIds(session);
 
     if (!permissions.canManagePhotos) {
       return NextResponse.json(
@@ -84,6 +90,9 @@ export async function POST(
 
     if (!asset) {
       return NextResponse.json({ error: "Asset not found" }, { status: 404 });
+    }
+    if (allowedCompanyIds !== null && !allowedCompanyIds.includes(asset.companyId)) {
+      return NextResponse.json({ error: "Forbidden: You do not have access to this company." }, { status: 403 });
     }
 
     const formData = await request.formData();

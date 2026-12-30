@@ -3,11 +3,14 @@ import { prisma } from "@/lib/prisma";
 import { getSession } from "@/lib/auth";
 import { ROLE_PERMISSIONS } from "@/lib/permissions";
 import { parseExcelInventory } from "@/lib/excel";
+import { getAllowedCompanyIds } from "@/lib/companyScope";
+import { lockAssetSerial } from "@/lib/assetSerialLock";
 
 export async function POST(request: Request) {
   try {
     const session = await getSession();
     const permissions = ROLE_PERMISSIONS[session.role];
+    const allowedCompanyIds = getAllowedCompanyIds(session);
 
     if (!permissions.canImportAssets) {
       return NextResponse.json(
@@ -32,17 +35,26 @@ export async function POST(request: Request) {
     }
 
     // Pre-fetch existing companies & employees for quick resolution
-    const [companies, employees, existingAssets] = await Promise.all([
+    const [allCompanies, employees, existingAssets] = await Promise.all([
       prisma.company.findMany(),
       prisma.employee.findMany({
-        where: { status: { notIn: ["INACTIVE", "RESIGNED"] } },
+        where: {
+          status: { notIn: ["INACTIVE", "RESIGNED"] },
+          ...(allowedCompanyIds !== null ? { companyId: { in: allowedCompanyIds } } : {}),
+        },
       }),
       prisma.asset.findMany({
-        where: { isArchived: false },
-        select: { id: true, assetTag: true },
+        where: {
+          isArchived: false,
+          ...(allowedCompanyIds !== null ? { companyId: { in: allowedCompanyIds } } : {}),
+        },
+        select: { id: true, assetTag: true, serialNumber: true },
       }),
     ]);
 
+    const companies = allowedCompanyIds === null
+      ? allCompanies
+      : allCompanies.filter((company) => allowedCompanyIds.includes(company.id));
     const companyMap = new Map(companies.map((c) => [c.code.toUpperCase(), c]));
     const normalizeName = (value: string) => value.trim().replace(/\s+/g, " ").toLowerCase();
     const normalizeTag = (value: string) => value.trim().toLowerCase();
@@ -65,12 +77,18 @@ export async function POST(request: Request) {
       existingAssetsByTag.set(tag, ids);
     }
     const existingTags = new Set(existingAssetsByTag.keys());
+    const existingSerials = new Set(
+      existingAssets.map((asset) => asset.serialNumber?.trim().toLowerCase()).filter(Boolean)
+    );
 
     // Track tag occurrences within this batch
     const batchTagCounts = new Map<string, number>();
+    const batchSerialCounts = new Map<string, number>();
     for (const row of parsed.rows) {
       const tagLower = normalizeTag(row.assetTag);
       batchTagCounts.set(tagLower, (batchTagCounts.get(tagLower) || 0) + 1);
+      const serial = row.serialNumber?.trim().toLowerCase();
+      if (serial) batchSerialCounts.set(serial, (batchSerialCounts.get(serial) || 0) + 1);
     }
 
     // Flag rows with duplicate tags (either within the batch or matching existing assets)
@@ -84,7 +102,25 @@ export async function POST(request: Request) {
         isDuplicateTag: isDuplicate,
       };
 
+      const requestedCompany = allCompanies.find((company) => company.code.toUpperCase() === row.companyCode.toUpperCase());
+      if (allowedCompanyIds !== null && (!requestedCompany || !allowedCompanyIds.includes(requestedCompany.id))) {
+        processed.isValid = false;
+        processed.errors.push(`Company "${row.companyCode}" is outside your access scope.`);
+        return processed;
+      }
+
       if (!processed.isValid) return processed;
+      const serial = processed.serialNumber?.trim().toLowerCase();
+      if (serial && (existingSerials.has(serial) || (batchSerialCounts.get(serial) || 0) > 1)) {
+        processed.isValid = false;
+        processed.errors.push(`Serial Number "${processed.serialNumber}" already exists or is duplicated in this workbook.`);
+        return processed;
+      }
+      if (processed.status === "IN_USE" && !processed.employeeName && !processed.employeeId) {
+        processed.isValid = false;
+        processed.errors.push("An employee is required for an In Use asset.");
+        return processed;
+      }
 
       if (processed.employeeName || processed.employeeId) {
         const company = companyMap.get(processed.companyCode.toUpperCase());
@@ -219,6 +255,19 @@ export async function POST(request: Request) {
           // Employee resolution was fully validated before the transaction.
           const employeeId = employeeIdsByRow.get(row.rowNumber) || null;
 
+          if (row.serialNumber?.trim()) {
+            const serialNumber = row.serialNumber.trim();
+            await lockAssetSerial(tx, serialNumber);
+            const existingSerial = await tx.asset.findFirst({
+              where: { isArchived: false, serialNumber: { equals: serialNumber, mode: "insensitive" } },
+              select: { assetTag: true },
+            });
+            if (existingSerial) {
+              errors.push({ row: row.rowNumber, error: `Serial Number "${serialNumber}" already exists on asset ${existingSerial.assetTag}.` });
+              continue;
+            }
+          }
+
           const qrToken = `QR-${company.code}-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`.toUpperCase();
 
           const createdAsset = await tx.asset.create({
@@ -233,14 +282,14 @@ export async function POST(request: Request) {
               ram: row.ram,
               serialNumber: row.serialNumber || null,
               macAddress: row.macAddress || null,
-              status: row.status,
+              status: employeeId ? "IN_USE" : row.status,
               physicalCondition: row.physicalCondition,
               assignedEmployeeId: employeeId,
               location: row.location,
               purchaseDate: row.purchaseDate ? new Date(row.purchaseDate) : null,
-              purchaseCost: row.purchaseCost || null,
-              usefulLifeMonths: row.usefulLifeMonths || null,
-              netBookValue: row.purchaseCost || null,
+              purchaseCost: row.purchaseCost ?? null,
+              usefulLifeMonths: row.usefulLifeMonths ?? null,
+              netBookValue: row.purchaseCost ?? null,
               laptopCode: row.laptopCode || null,
               laptopAccount: row.laptopAccount || null,
               username: row.username || null,
@@ -282,7 +331,7 @@ export async function POST(request: Request) {
     );
 
     return NextResponse.json({
-      success: true,
+      success: importedCount > 0,
       importedCount,
       errorsCount: errors.length,
       errors,

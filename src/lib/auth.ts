@@ -28,6 +28,7 @@ export const DEMO_USERS: Record<UserRole, UserSession> = {
     name: "Dewi Lestari (Finance Lead)",
     email: "finance@company.internal",
     role: "FINANCE",
+    allCompanies: true,
   },
   AUDITOR: {
     id: "usr_auditor",

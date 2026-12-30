@@ -2,11 +2,14 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getSession } from "@/lib/auth";
 import { ROLE_PERMISSIONS, sanitizeAssetForRole } from "@/lib/permissions";
+import { getAllowedCompanyIds } from "@/lib/companyScope";
+import { lockAssetSerial } from "@/lib/assetSerialLock";
 
 export async function GET(request: Request) {
   try {
     const session = await getSession();
     const permissions = ROLE_PERMISSIONS[session.role];
+    const allowedCompanyIds = getAllowedCompanyIds(session);
 
     if (!permissions.canViewAssets) {
       return NextResponse.json({ error: "Access denied" }, { status: 403 });
@@ -20,8 +23,12 @@ export async function GET(request: Request) {
     const condition = searchParams.get("condition");
     const duplicateOnly = searchParams.get("isDuplicateTag") === "true";
     const needsAttention = searchParams.get("needsAttention") === "true";
-    const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10));
-    const limit = Math.max(1, Math.min(100, parseInt(searchParams.get("limit") || "15", 10)));
+    const requestedPage = Number(searchParams.get("page") || 1);
+    const requestedLimit = Number(searchParams.get("limit") || 15);
+    const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
+    const limit = Number.isSafeInteger(requestedLimit) && requestedLimit > 0
+      ? Math.min(100, requestedLimit)
+      : 15;
     const skip = (page - 1) * limit;
 
     const where: any = {
@@ -44,7 +51,16 @@ export async function GET(request: Request) {
       }
     }
 
-    if (companyId && companyId !== "ALL") {
+    if (!permissions.restrictedToOwnAssets && allowedCompanyIds !== null) {
+      if (companyId && companyId !== "ALL") {
+        if (!allowedCompanyIds.includes(companyId)) {
+          return NextResponse.json({ error: "Forbidden: You do not have access to this company." }, { status: 403 });
+        }
+        where.companyId = companyId;
+      } else {
+        where.companyId = { in: allowedCompanyIds };
+      }
+    } else if (companyId && companyId !== "ALL") {
       where.companyId = companyId;
     }
 
@@ -125,7 +141,12 @@ export async function GET(request: Request) {
       prisma.asset.findMany({
         where: {
           isArchived: false,
-          ...(companyId && companyId !== "ALL" ? { companyId } : {}),
+          ...(!permissions.restrictedToOwnAssets && where.companyId !== undefined
+            ? { companyId: where.companyId }
+            : {}),
+          ...(permissions.restrictedToOwnAssets && session.employeeId
+            ? { assignedEmployeeId: session.employeeId }
+            : {}),
         },
         select: {
           id: true,
@@ -144,7 +165,12 @@ export async function GET(request: Request) {
       // Recent assignments for IT Operations overview, filtered by active company scope
       prisma.assetAssignment.findMany({
         where: {
-          ...(companyId && companyId !== "ALL" ? { asset: { companyId } } : {}),
+          ...(!permissions.restrictedToOwnAssets && where.companyId !== undefined
+            ? { asset: { companyId: where.companyId } }
+            : {}),
+          ...(permissions.restrictedToOwnAssets && session.employeeId
+            ? { employeeId: session.employeeId }
+            : {}),
         },
         take: 8,
         orderBy: { assignedAt: "desc" },
@@ -280,6 +306,7 @@ export async function POST(request: Request) {
   try {
     const session = await getSession();
     const permissions = ROLE_PERMISSIONS[session.role];
+    const allowedCompanyIds = getAllowedCompanyIds(session);
 
     if (!permissions.canCreateAssets) {
       return NextResponse.json(
@@ -313,16 +340,81 @@ export async function POST(request: Request) {
       notes,
     } = body;
 
-    if (!assetTag || !assetName || !companyId || !model || !cpu || !ram || !location) {
+    const validStatuses = ["AVAILABLE", "IN_USE", "MAINTENANCE", "DISPOSED", "MISSING"];
+    const validCategories = ["LAPTOP", "DESKTOP", "SERVER", "MONITOR", "PRINTER", "NETWORK_EQUIPMENT", "ACCESSORY", "OTHER"];
+    const validConditions = ["EXCELLENT", "GOOD", "FAIR", "POOR", "DAMAGED"];
+    const validDepreciationMethods = ["STRAIGHT_LINE", "REDUCING_BALANCE", "NONE"];
+
+    if ([assetTag, assetName, companyId, model, cpu, ram, location].some((value) => typeof value !== "string" || !value.trim())) {
       return NextResponse.json(
         { error: "Missing required fields (Asset Tag, Name, Company, Model, CPU, RAM, Location)." },
         { status: 400 }
       );
     }
+    if ([serialNumber, macAddress, laptopCode, laptopAccount, username, notes]
+      .some((value) => value !== null && value !== undefined && typeof value !== "string")) {
+      return NextResponse.json({ error: "Optional asset text fields must be strings." }, { status: 400 });
+    }
+    if (assignedEmployeeId !== null && assignedEmployeeId !== undefined && typeof assignedEmployeeId !== "string") {
+      return NextResponse.json({ error: "Invalid assigned employee." }, { status: 400 });
+    }
+    if (purchaseDate !== null && purchaseDate !== undefined && purchaseDate !== "" && typeof purchaseDate !== "string") {
+      return NextResponse.json({ error: "Invalid purchase date." }, { status: 400 });
+    }
+    if (!validStatuses.includes(status) || status === "ARCHIVED") {
+      return NextResponse.json({ error: "Invalid initial asset status." }, { status: 400 });
+    }
+    if (!validCategories.includes(category || "LAPTOP")) {
+      return NextResponse.json({ error: "Invalid asset category." }, { status: 400 });
+    }
+    if (!validConditions.includes(physicalCondition || "GOOD")) {
+      return NextResponse.json({ error: "Invalid physical condition." }, { status: 400 });
+    }
+    if (!validDepreciationMethods.includes(depreciationMethod)) {
+      return NextResponse.json({ error: "Invalid depreciation method." }, { status: 400 });
+    }
+    if (allowedCompanyIds !== null && !allowedCompanyIds.includes(companyId)) {
+      return NextResponse.json({ error: "Forbidden: You do not have access to this company." }, { status: 403 });
+    }
+
+    const purchaseCostNumber = purchaseCost === null || purchaseCost === undefined || purchaseCost === "" ? null : Number(purchaseCost);
+    const usefulLifeNumber = usefulLifeMonths === null || usefulLifeMonths === undefined || usefulLifeMonths === "" ? null : Number(usefulLifeMonths);
+    if (purchaseCostNumber !== null && (!Number.isFinite(purchaseCostNumber) || purchaseCostNumber < 0)) {
+      return NextResponse.json({ error: "Purchase cost must be a non-negative number." }, { status: 400 });
+    }
+    if (usefulLifeNumber !== null && (!Number.isInteger(usefulLifeNumber) || usefulLifeNumber < 1)) {
+      return NextResponse.json({ error: "Useful life must be a positive whole number of months." }, { status: 400 });
+    }
+    const parsedPurchaseDate = purchaseDate ? new Date(purchaseDate) : null;
+    if (parsedPurchaseDate && Number.isNaN(parsedPurchaseDate.getTime())) {
+      return NextResponse.json({ error: "Invalid purchase date." }, { status: 400 });
+    }
+
+    const company = await prisma.company.findUnique({ where: { id: companyId }, select: { id: true } });
+    if (!company) {
+      return NextResponse.json({ error: "Company not found." }, { status: 400 });
+    }
+
+    let assignedEmployee = null;
+    if (assignedEmployeeId) {
+      if (typeof assignedEmployeeId !== "string") {
+        return NextResponse.json({ error: "Invalid assigned employee." }, { status: 400 });
+      }
+      assignedEmployee = await prisma.employee.findUnique({ where: { id: assignedEmployeeId } });
+      if (!assignedEmployee || assignedEmployee.status !== "ACTIVE") {
+        return NextResponse.json({ error: "Select an active employee for the initial assignment." }, { status: 400 });
+      }
+      if (status !== "AVAILABLE" && status !== "IN_USE") {
+        return NextResponse.json({ error: "An assigned asset must have In Use status." }, { status: 400 });
+      }
+    }
+    if (status === "IN_USE" && !assignedEmployeeId) {
+      return NextResponse.json({ error: "An employee is required for an In Use asset." }, { status: 400 });
+    }
 
     // Check duplicate Asset Tag in database
     const existingWithSameTag = await prisma.asset.findFirst({
-      where: { assetTag: assetTag.trim(), isArchived: false },
+      where: { assetTag: { equals: assetTag.trim(), mode: "insensitive" }, isArchived: false },
     });
 
     const isDuplicate = !!existingWithSameTag;
@@ -330,7 +422,10 @@ export async function POST(request: Request) {
     // Check unique Serial Number if provided
     if (serialNumber && serialNumber.trim() !== "") {
       const existingSerial = await prisma.asset.findFirst({
-        where: { serialNumber: serialNumber.trim(), isArchived: false },
+        where: {
+          serialNumber: { equals: serialNumber.trim(), mode: "insensitive" },
+          isArchived: false,
+        },
       });
       if (existingSerial) {
         return NextResponse.json(
@@ -347,6 +442,14 @@ export async function POST(request: Request) {
     }
 
     const newAsset = await prisma.$transaction(async (tx) => {
+      if (serialNumber?.trim()) {
+        await lockAssetSerial(tx, serialNumber.trim());
+        const duplicateSerial = await tx.asset.findFirst({
+          where: { isArchived: false, serialNumber: { equals: serialNumber.trim(), mode: "insensitive" } },
+          select: { assetTag: true },
+        });
+        if (duplicateSerial) throw new Error(`Serial Number '${serialNumber}' already exists on asset ${duplicateSerial.assetTag}`);
+      }
       // If tag is duplicate, also mark previous asset as duplicate tag
       if (isDuplicate && existingWithSameTag) {
         await tx.asset.update({
@@ -374,11 +477,11 @@ export async function POST(request: Request) {
           physicalCondition: physicalCondition || "GOOD",
           assignedEmployeeId: assignedEmployeeId || null,
           location: location.trim(),
-          purchaseDate: purchaseDate ? new Date(purchaseDate) : null,
-          purchaseCost: purchaseCost !== null && purchaseCost !== undefined && purchaseCost !== "" ? Number(purchaseCost) : null,
-          usefulLifeMonths: usefulLifeMonths !== null && usefulLifeMonths !== undefined && usefulLifeMonths !== "" ? Number(usefulLifeMonths) : null,
+          purchaseDate: parsedPurchaseDate,
+          purchaseCost: purchaseCostNumber,
+          usefulLifeMonths: usefulLifeNumber,
           depreciationMethod,
-          netBookValue: purchaseCost !== null && purchaseCost !== undefined && purchaseCost !== "" ? Number(purchaseCost) : null, // Initial net book value
+          netBookValue: purchaseCostNumber, // Initial net book value
           laptopCode: laptopCode ? laptopCode.trim() : null,
           laptopAccount: laptopAccount ? laptopAccount.trim() : null,
           username: username ? username.trim() : null,
@@ -430,6 +533,9 @@ export async function POST(request: Request) {
       { status: 201 }
     );
   } catch (error: any) {
+    if (typeof error?.message === "string" && error.message.startsWith("Serial Number '") && error.message.includes("' already exists on asset ")) {
+      return NextResponse.json({ error: error.message }, { status: 400 });
+    }
     return NextResponse.json(
       { error: "Failed to create asset", details: error.message },
       { status: 500 }
