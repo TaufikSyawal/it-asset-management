@@ -177,6 +177,10 @@ export default function AppShell() {
 
       // Discard stale in-flight responses
       if (reqId === activeRequestIdRef.current) {
+        if (currentPage > Math.max(1, result.totalPages || 1)) {
+          setCurrentPage(Math.max(1, result.totalPages || 1));
+          return;
+        }
         setAssets(result.assets || []);
         setTotalAssets(result.total || 0);
         setTotalPages(result.totalPages || 1);

@@ -60,7 +60,23 @@ export default function AssetDetailDrawer({
 
   React.useEffect(() => {
     setLocalAsset(initialAsset);
-  }, [initialAsset]);
+    if (!isOpen || !initialAsset?.id) return;
+
+    let cancelled = false;
+    getAssetById(initialAsset.id)
+      .then((fullAsset) => {
+        if (!cancelled && fullAsset) {
+          setLocalAsset(fullAsset);
+        }
+      })
+      .catch((err) => {
+        console.error("Failed to load full asset details:", err);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, initialAsset]);
 
   const activeAsset = localAsset || initialAsset;
 
