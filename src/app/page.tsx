@@ -389,14 +389,15 @@ export default function AppShell() {
   };
 
   const handleAssignToEmployee = async (employeeId: string) => {
+    const targetEmployee = employees.find((employee) => employee.id === employeeId);
     setAssignInitialAction("ASSIGN");
     setAssetToAssign(null);
     setAssignInitialEmployeeId(employeeId);
     try {
-      const firstPage = await getAssets({ status: "AVAILABLE", page: 1, limit: 100 });
+      const firstPage = await getAssets({ status: "AVAILABLE", companyId: targetEmployee?.companyId, page: 1, limit: 100 });
       const inventory = [...firstPage.assets];
       for (let page = 2; page <= firstPage.totalPages; page += 1) {
-        const result = await getAssets({ status: "AVAILABLE", page, limit: 100 });
+        const result = await getAssets({ status: "AVAILABLE", companyId: targetEmployee?.companyId, page, limit: 100 });
         inventory.push(...result.assets);
       }
       setAssignableAssets(inventory.filter((a) => !a.assignedEmployeeId && a.status === "AVAILABLE"));

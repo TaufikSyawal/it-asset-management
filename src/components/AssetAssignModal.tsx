@@ -51,31 +51,42 @@ export default function AssetAssignModal({
 
   const fileInputRef = React.useRef<HTMLInputElement>(null);
   const cameraInputRef = React.useRef<HTMLInputElement>(null);
+  const allAssetsRef = React.useRef(allAssets);
+  allAssetsRef.current = allAssets;
 
   // Sync initial action type or asset and reset stale form state on open
   React.useEffect(() => {
     if (isOpen) {
       setActionType(initialActionType || "ASSIGN");
       if (asset) setSelectedAssetId(asset.id);
-      else if (allAssets.length > 0) setSelectedAssetId(allAssets[0].id);
+      else if (allAssetsRef.current.length > 0) setSelectedAssetId(allAssetsRef.current[0].id);
       else setSelectedAssetId("");
       setEmployeeId(initialEmployeeId || "");
       setConditionAtAction("GOOD");
       setHandoverDocRef("");
       setNotes("");
-      setPhotoPreview((prev) => {
-        if (prev) URL.revokeObjectURL(prev);
-        return null;
-      });
+      setPhotoPreview(null);
       setPhotoFile(null);
       setError(null);
       setSavedAssignmentAssetId(null);
     }
-  }, [isOpen, initialActionType, asset, allAssets, initialEmployeeId]);
+  }, [isOpen, initialActionType, asset?.id, initialEmployeeId]);
+
+  React.useEffect(() => {
+    if (!photoPreview) return;
+    return () => URL.revokeObjectURL(photoPreview);
+  }, [photoPreview]);
+
+  React.useEffect(() => {
+    if (!isOpen) {
+      setPhotoPreview(null);
+      setPhotoFile(null);
+    }
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
-  const activeAsset = asset || allAssets.find((a) => a.id === selectedAssetId) || allAssets[0] || null;
+  const activeAsset = asset || allAssets.find((a) => a.id === selectedAssetId) || null;
 
   const handlePhotoSelect = (file: File | null) => {
     if (!file) return;
@@ -84,7 +95,6 @@ export default function AssetAssignModal({
   };
 
   const handleRemovePhoto = () => {
-    if (photoPreview) URL.revokeObjectURL(photoPreview);
     setPhotoFile(null);
     setPhotoPreview(null);
   };
@@ -99,14 +109,15 @@ export default function AssetAssignModal({
     setLoading(true);
     setError(null);
 
+    let targetAssetId = savedAssignmentAssetId;
+    let assignmentWasSaved = !!savedAssignmentAssetId;
     try {
-      let targetAssetId = savedAssignmentAssetId;
 
       if (!targetAssetId) {
         const result = await performAssignment({
           assetId: activeAsset.id,
           actionType,
-          employeeId: actionType === "RETURN" || actionType === "REPLACEMENT" ? undefined : employeeId,
+          employeeId: actionType === "ASSIGN" || actionType === "TRANSFER" ? employeeId : undefined,
           condition: conditionAtAction,
           handoverDocRef: handoverDocRef.trim() || undefined,
           notes: notes.trim() || undefined,
@@ -117,6 +128,7 @@ export default function AssetAssignModal({
         }
 
         targetAssetId = activeAsset.id;
+        assignmentWasSaved = true;
         setSavedAssignmentAssetId(targetAssetId);
       }
 
@@ -140,7 +152,7 @@ export default function AssetAssignModal({
       onSuccess();
       onClose();
     } catch (err: any) {
-      if (savedAssignmentAssetId) {
+      if (assignmentWasSaved) {
         onSuccess();
         setError(`Assignment saved, but photo upload failed: ${err?.message || "Upload error"}`);
       } else {

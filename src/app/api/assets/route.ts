@@ -375,10 +375,10 @@ export async function POST(request: Request) {
           assignedEmployeeId: assignedEmployeeId || null,
           location: location.trim(),
           purchaseDate: purchaseDate ? new Date(purchaseDate) : null,
-          purchaseCost: purchaseCost ? Number(purchaseCost) : null,
-          usefulLifeMonths: usefulLifeMonths ? Number(usefulLifeMonths) : null,
+          purchaseCost: purchaseCost !== null && purchaseCost !== undefined && purchaseCost !== "" ? Number(purchaseCost) : null,
+          usefulLifeMonths: usefulLifeMonths !== null && usefulLifeMonths !== undefined && usefulLifeMonths !== "" ? Number(usefulLifeMonths) : null,
           depreciationMethod,
-          netBookValue: purchaseCost ? Number(purchaseCost) : null, // Initial net book value
+          netBookValue: purchaseCost !== null && purchaseCost !== undefined && purchaseCost !== "" ? Number(purchaseCost) : null, // Initial net book value
           laptopCode: laptopCode ? laptopCode.trim() : null,
           laptopAccount: laptopAccount ? laptopAccount.trim() : null,
           username: username ? username.trim() : null,

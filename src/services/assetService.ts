@@ -428,8 +428,8 @@ export async function createAsset(payload: any): Promise<{ asset: AssetDTO | nul
         assigned_employee_id: payload.assignedEmployeeId || null,
         location: payload.location.trim(),
         purchase_date: payload.purchaseDate || null,
-        purchase_cost: payload.purchaseCost ? Number(payload.purchaseCost) : null,
-        useful_life_months: payload.usefulLifeMonths ? Number(payload.usefulLifeMonths) : null,
+        purchase_cost: payload.purchaseCost !== null && payload.purchaseCost !== undefined && payload.purchaseCost !== "" ? Number(payload.purchaseCost) : null,
+        useful_life_months: payload.usefulLifeMonths !== null && payload.usefulLifeMonths !== undefined && payload.usefulLifeMonths !== "" ? Number(payload.usefulLifeMonths) : null,
         depreciation_method: payload.depreciationMethod || "STRAIGHT_LINE",
         laptop_code: payload.laptopCode?.trim() || null,
         laptop_account: payload.laptopAccount?.trim() || null,
@@ -490,8 +490,8 @@ export async function updateAsset(id: string, payload: any): Promise<{ asset: As
       if (payload.assignedEmployeeId !== undefined) updateData.assigned_employee_id = payload.assignedEmployeeId || null;
       if (payload.location !== undefined) updateData.location = payload.location.trim();
       if (payload.purchaseDate !== undefined) updateData.purchase_date = payload.purchaseDate || null;
-      if (payload.purchaseCost !== undefined) updateData.purchase_cost = payload.purchaseCost ? Number(payload.purchaseCost) : null;
-      if (payload.usefulLifeMonths !== undefined) updateData.useful_life_months = payload.usefulLifeMonths ? Number(payload.usefulLifeMonths) : null;
+      if (payload.purchaseCost !== undefined) updateData.purchase_cost = payload.purchaseCost !== null && payload.purchaseCost !== "" ? Number(payload.purchaseCost) : null;
+      if (payload.usefulLifeMonths !== undefined) updateData.useful_life_months = payload.usefulLifeMonths !== null && payload.usefulLifeMonths !== "" ? Number(payload.usefulLifeMonths) : null;
       if (payload.depreciationMethod !== undefined) updateData.depreciation_method = payload.depreciationMethod;
       if (payload.laptopCode !== undefined) updateData.laptop_code = payload.laptopCode?.trim() || null;
       if (payload.laptopAccount !== undefined) updateData.laptop_account = payload.laptopAccount?.trim() || null;
