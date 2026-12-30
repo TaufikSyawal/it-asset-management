@@ -3,20 +3,17 @@
 import React, { useState } from "react";
 import { UserRole, UserSession, CompanyDTO, EmployeeDTO } from "@/shared/types";
 import { ROLE_METADATA } from "@/shared/permissions";
+import { ENTITY_ORDER, sortByEntityOrder } from "@/shared/format";
 import { updateCurrentPassword } from "@/frontend/services/authService";
 import {
-  User,
   Mail,
-  Shield,
-  Building2,
   KeyRound,
-  Lock,
   LogOut,
   CheckCircle2,
   AlertCircle,
-  Clock,
-  IdCard,
 } from "lucide-react";
+import { EntityBadge } from "@/frontend/components/ui/EntityBadge";
+import { useToast } from "@/frontend/components/ui/ToastProvider";
 
 interface ProfileViewProps {
   currentUser: UserSession | null;
@@ -25,13 +22,25 @@ interface ProfileViewProps {
   onSignOut?: () => void;
 }
 
+const ROLE_BADGE_STYLES: Record<UserRole, string> = {
+  SUPER_ADMIN: "bg-[#F5E9EC] text-[#5B0017]",
+  MANAGEMENT: "bg-[#EEF2FC] text-[#3C61BE]",
+  IT_ADMIN: "bg-[#FEF3C7] text-[#92400E]",
+  FINANCE: "bg-[#EBF9F4] text-[#097350]",
+  AUDITOR: "bg-[#F5F5F5] text-[#525252] border border-[#E5E5E5]",
+  EMPLOYEE: "bg-[#F5F5F5] text-[#525252]",
+};
+
 export default function ProfileView({
   currentUser,
   companies,
   employees,
   onSignOut,
 }: ProfileViewProps) {
-  const roleMeta = currentUser?.role ? ROLE_METADATA[currentUser.role] : ROLE_METADATA.EMPLOYEE;
+  const toast = useToast();
+  const activeRole: UserRole = currentUser?.role || "EMPLOYEE";
+  const roleMeta = ROLE_METADATA[activeRole] || ROLE_METADATA.EMPLOYEE;
+  const roleBadgeClass = ROLE_BADGE_STYLES[activeRole] || ROLE_BADGE_STYLES.EMPLOYEE;
 
   // Change password form state
   const [newPassword, setNewPassword] = useState("");
@@ -42,8 +51,28 @@ export default function ProfileView({
 
   // Find linked employee record if any
   const linkedEmployee = currentUser?.employeeId
-    ? employees.find((e) => e.id === currentUser.employeeId || e.employeeId === currentUser.employeeId)
-    : employees.find((e) => e.email?.toLowerCase() === currentUser?.email.toLowerCase());
+    ? employees.find(
+        (e) =>
+          e.id === currentUser.employeeId ||
+          e.employeeId === currentUser.employeeId
+      )
+    : employees.find(
+        (e) => e.email?.toLowerCase() === currentUser?.email.toLowerCase()
+      );
+
+  const initials = (currentUser?.name || currentUser?.email || "U")
+    .slice(0, 2)
+    .toUpperCase();
+
+  const orderedAllEntityCodes =
+    companies.length > 0
+      ? sortByEntityOrder(companies).map((c) => c.code)
+      : [...ENTITY_ORDER];
+
+  const orderedAllowedCodes =
+    currentUser?.allowedCompanies && currentUser.allowedCompanies.length > 0
+      ? sortByEntityOrder(currentUser.allowedCompanies, (code) => code)
+      : [];
 
   const handleUpdatePassword = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -64,190 +93,263 @@ export default function ProfileView({
     try {
       const res = await updateCurrentPassword(newPassword);
       if (!res.success) {
-        throw new Error(res.error || "Failed to update password. Please try again.");
+        throw new Error(
+          res.error || "Failed to update password. Please try again."
+        );
       }
-      setPasswordSuccess("Password updated successfully! Please keep your new credentials secure.");
+      const successMsg =
+        "Password updated successfully. Keep your new credentials secure.";
+      setPasswordSuccess(successMsg);
+      toast.success("Password updated", "Your new credentials are active.");
       setNewPassword("");
       setConfirmPassword("");
     } catch (err: any) {
       console.error("Failed to update password:", err);
-      setPasswordError(err.message || "Failed to update password. Please try again.");
+      const errMsg =
+        err.message || "Failed to update password. Please try again.";
+      setPasswordError(errMsg);
+      toast.error("Password update failed", errMsg);
     } finally {
       setSavingPassword(false);
     }
   };
 
   return (
-    <div className="max-w-4xl mx-auto space-y-6">
-      {/* Profile Header */}
-      <div className="bg-white p-6 sm:p-8 rounded-3xl border border-slate-200 shadow-2xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
-        <div className="flex items-center gap-4">
-          <div className="w-16 h-16 rounded-2xl bg-slate-900 text-white flex items-center justify-center font-bold text-2xl shadow-md shadow-slate-900/10">
-            {currentUser?.name?.charAt(0).toUpperCase() || "U"}
+    <div className="w-full max-w-[960px] flex flex-col gap-5">
+      {/* 1. Profile Identity Header Card */}
+      <section
+        aria-label="Profile identity"
+        className="bg-white border border-[#E5E5E5] rounded-lg p-5 flex flex-wrap items-center justify-between gap-4"
+      >
+        <div className="flex items-center gap-4 min-w-0">
+          <div className="w-[52px] h-[52px] rounded-lg bg-[#F5E9EC] text-[#5B0017] text-base font-semibold flex items-center justify-center shrink-0">
+            {initials}
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-xl font-bold text-slate-900 tracking-tight">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-lg leading-6 tracking-[-0.01em] font-semibold text-[#171717]">
                 {currentUser?.name || "User Profile"}
               </h2>
-              <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${roleMeta.badgeClass}`}>
+              <span
+                className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${roleBadgeClass}`}
+              >
                 {roleMeta.label}
               </span>
             </div>
-            <p className="text-xs text-slate-500 font-medium mt-0.5 flex items-center gap-1.5">
-              <Mail className="w-3.5 h-3.5 text-slate-400" />
-              <span>{currentUser?.email || "No email recorded"}</span>
-            </p>
+            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span className="inline-flex items-center gap-1.5 text-xs font-mono tabular-nums text-[#525252]">
+                <Mail className="w-3.5 h-3.5 text-[#737373] shrink-0" />
+                <span>{currentUser?.email || "No email recorded"}</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#097350]">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#1BB17D] shrink-0" />
+                <span>Approved &amp; active</span>
+              </span>
+            </div>
           </div>
         </div>
 
         {onSignOut && (
           <button
+            type="button"
             onClick={onSignOut}
-            className="inline-flex items-center gap-2 px-4 py-2 border border-rose-200 bg-rose-50/50 hover:bg-rose-50 text-rose-700 rounded-xl text-xs font-semibold transition-colors"
+            className="inline-flex items-center justify-center gap-1.5 h-9 px-4 rounded-md bg-white border border-[#E51227]/40 text-[#E51227] hover:bg-[#FFEDEB] text-[13px] font-medium transition-colors whitespace-nowrap shrink-0"
           >
-            <LogOut className="w-4 h-4 text-rose-500" />
-            <span>Sign Out</span>
+            <LogOut className="w-4 h-4" />
+            <span>Sign out</span>
           </button>
         )}
-      </div>
+      </section>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {/* Account & Company Scope Card */}
-        <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-2xs space-y-4">
-          <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2 pb-3 border-b border-slate-100">
-            <Building2 className="w-4 h-4 text-brand-600" />
-            <span>Authorized Corporate Scope</span>
-          </h3>
+      {/* 2. Two-Column Balanced Detail Grid */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-start">
+        {/* Left Card — Authorized corporate scope */}
+        <section
+          aria-label="Authorized corporate scope"
+          className="bg-white border border-[#E5E5E5] rounded-lg overflow-hidden"
+        >
+          <div className="px-5 py-4 border-b border-[#E5E5E5]">
+            <h2 className="text-[15px] leading-[22px] tracking-[-0.01em] font-semibold text-[#171717]">
+              Authorized corporate scope
+            </h2>
+          </div>
 
-          <div className="space-y-3 text-xs">
-            <div>
-              <span className="text-slate-400 block text-[11px] font-medium">Enterprise Role</span>
-              <div className="mt-1 flex items-center gap-2">
-                <span className={`px-2.5 py-0.5 rounded text-xs font-bold border ${roleMeta.badgeClass}`}>
+          <div className="px-5 divide-y divide-[#F0F0F0]">
+            {/* 1. Enterprise role */}
+            <div className="py-3.5 flex flex-col gap-1.5">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-xs font-medium text-[#525252]">
+                  Enterprise role
+                </span>
+                <span
+                  className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${roleBadgeClass}`}
+                >
                   {roleMeta.label}
                 </span>
-                <span className="text-[11px] text-slate-500">{roleMeta.description}</span>
               </div>
+              <p className="text-[13px] text-[#525252]">
+                {roleMeta.description}
+              </p>
             </div>
 
-            <div>
-              <span className="text-slate-400 block text-[11px] font-medium">Company Access Permissions</span>
-              <div className="mt-1">
-                {currentUser?.allCompanies ? (
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-purple-50 text-purple-700 border border-purple-200 text-xs font-bold">
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    Unrestricted Access (GMD, GMC, TEL, RCI)
-                  </span>
-                ) : currentUser?.allowedCompanies && currentUser.allowedCompanies.length > 0 ? (
-                  <div className="flex flex-wrap gap-1.5 mt-1">
-                    {currentUser.allowedCompanies.map((code) => (
-                      <span
-                        key={code}
-                        className="px-2 py-0.5 rounded bg-slate-100 text-slate-800 border border-slate-200 font-bold text-xs"
-                      >
-                        {code}
-                      </span>
-                    ))}
-                  </div>
-                ) : (
-                  <span className="text-slate-500 italic text-[11px]">
-                    Single Entity Scope / Assigned Equipment Pool Only
-                  </span>
-                )}
+            {/* 2. Authorized entities */}
+            <div className="py-3.5 flex flex-col gap-2">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-xs font-medium text-[#525252]">
+                  Authorized entities
+                </span>
+                <span className="text-xs font-medium text-[#171717]">
+                  {currentUser?.allCompanies
+                    ? "All entities"
+                    : orderedAllowedCodes.length > 0
+                      ? `${orderedAllowedCodes.length} entities`
+                      : "Single / assigned only"}
+                </span>
               </div>
+
+              {currentUser?.allCompanies ? (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {orderedAllEntityCodes.map((code) => (
+                    <EntityBadge key={code} code={code} size="xs" showDot />
+                  ))}
+                </div>
+              ) : orderedAllowedCodes.length > 0 ? (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {orderedAllowedCodes.map((code) => (
+                    <EntityBadge key={code} code={code} size="xs" showDot />
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs text-[#737373]">
+                  Single entity scope / assigned equipment pool only
+                </p>
+              )}
             </div>
 
-            <div>
-              <span className="text-slate-400 block text-[11px] font-medium">Approval Status</span>
-              <span className="mt-1 inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-bold">
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                Approved & Active Account
+            {/* 3. Account status */}
+            <div className="py-3.5 flex items-center justify-between gap-3">
+              <span className="text-xs font-medium text-[#525252]">
+                Account status
+              </span>
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#097350]">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#1BB17D] shrink-0" />
+                <span>Approved &amp; active</span>
               </span>
             </div>
 
-            {linkedEmployee && (
-              <div className="pt-2 border-t border-slate-100">
-                <span className="text-slate-400 block text-[11px] font-medium">Linked Employee Record</span>
-                <div className="mt-1 p-3 bg-slate-50 rounded-xl border border-slate-200/80 space-y-1">
-                  <p className="font-bold text-slate-800 text-xs">{linkedEmployee.name}</p>
-                  <p className="text-[11px] text-slate-500">
-                    ID: <strong>{linkedEmployee.employeeId}</strong> • Dept: {linkedEmployee.department || "General"}
+            {/* 4. Linked employee record */}
+            <div className="py-3.5 flex flex-col gap-2">
+              <span className="text-xs font-medium text-[#525252]">
+                Linked employee record
+              </span>
+              {linkedEmployee ? (
+                <div className="bg-[#F5F5F5] border border-[#E5E5E5] rounded-md p-3 flex flex-col gap-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[13px] font-semibold text-[#171717]">
+                      {linkedEmployee.name}
+                    </span>
+                    <span className="text-xs font-mono tabular-nums text-[#525252]">
+                      {linkedEmployee.employeeId}
+                    </span>
+                  </div>
+                  <p className="text-xs text-[#525252]">
+                    {linkedEmployee.department || "General"}
                   </p>
                 </div>
+              ) : (
+                <div className="bg-[#F5F5F5] border border-[#E5E5E5] rounded-md p-3 text-xs text-[#737373]">
+                  No employee directory record linked to this account.
+                </div>
+              )}
+            </div>
+          </div>
+        </section>
+
+        {/* Right Card — Account security & password */}
+        <section
+          aria-label="Account security and password"
+          className="bg-white border border-[#E5E5E5] rounded-lg overflow-hidden"
+        >
+          <div className="px-5 py-4 border-b border-[#E5E5E5]">
+            <h2 className="text-[15px] leading-[22px] tracking-[-0.01em] font-semibold text-[#171717]">
+              Account security &amp; password
+            </h2>
+          </div>
+
+          <form onSubmit={handleUpdatePassword} className="p-5 flex flex-col gap-4">
+            {passwordSuccess && (
+              <div
+                role="status"
+                className="p-3 bg-[#EBF9F4] border border-[#097350]/30 rounded-md text-xs text-[#097350] flex items-start gap-2"
+              >
+                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-[#097350]" />
+                <span>{passwordSuccess}</span>
               </div>
             )}
-          </div>
-        </div>
 
-        {/* Change Password & Security Card */}
-        <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-2xs space-y-4">
-          <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2 pb-3 border-b border-slate-100">
-            <Lock className="w-4 h-4 text-emerald-600" />
-            <span>Account Security & Password</span>
-          </h3>
+            {passwordError && (
+              <div
+                role="alert"
+                className="p-3 bg-[#FFEDEB] border border-[#E51227]/30 rounded-md text-xs text-[#930012] flex items-start gap-2"
+              >
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-[#E51227]" />
+                <span>{passwordError}</span>
+              </div>
+            )}
 
-          {passwordSuccess && (
-            <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-700 flex items-start gap-2">
-              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600" />
-              <span>{passwordSuccess}</span>
-            </div>
-          )}
-
-          {passwordError && (
-            <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700 flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
-              <span>{passwordError}</span>
-            </div>
-          )}
-
-          <form onSubmit={handleUpdatePassword} className="space-y-3">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                New Password
+            <div className="flex flex-col gap-1.5">
+              <label
+                htmlFor="new-password"
+                className="text-xs font-medium text-[#171717]"
+              >
+                New password
               </label>
               <input
+                id="new-password"
                 type="password"
                 required
                 minLength={8}
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
-                placeholder="Minimum 8 characters"
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
+                placeholder="At least 8 characters"
+                className="h-9 w-full px-3 rounded-md bg-white border border-[#E5E5E5] text-[13px] text-[#171717] placeholder:text-[#737373] focus:outline-none focus:border-[#881237] focus:ring-2 focus:ring-[#5B0017]/15 transition-colors"
               />
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Confirm New Password
+            <div className="flex flex-col gap-1.5">
+              <label
+                htmlFor="confirm-password"
+                className="text-xs font-medium text-[#171717]"
+              >
+                Confirm new password
               </label>
               <input
+                id="confirm-password"
                 type="password"
                 required
                 minLength={8}
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
-                placeholder="Re-type new password"
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
+                placeholder="Re-enter new password"
+                className="h-9 w-full px-3 rounded-md bg-white border border-[#E5E5E5] text-[13px] text-[#171717] placeholder:text-[#737373] focus:outline-none focus:border-[#881237] focus:ring-2 focus:ring-[#5B0017]/15 transition-colors"
               />
             </div>
 
             <button
               type="submit"
               disabled={savingPassword}
-              className="w-full py-2.5 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white rounded-xl text-xs font-semibold shadow-2xs transition-all flex items-center justify-center gap-2 mt-2"
+              className="w-full h-9 inline-flex items-center justify-center gap-2 rounded-md bg-[#5B0017] hover:bg-[#881237] disabled:opacity-50 text-white text-[13px] font-medium transition-colors"
             >
-              <KeyRound className="w-3.5 h-3.5" />
-              <span>{savingPassword ? "Updating..." : "Update Password"}</span>
+              <KeyRound className="w-4 h-4" />
+              <span>{savingPassword ? "Updating..." : "Update password"}</span>
             </button>
-          </form>
 
-          <p className="text-[11px] text-slate-400 text-center leading-relaxed pt-2">
-            Password updates take effect immediately on your active session across all devices.
-          </p>
-        </div>
+            <p className="text-xs text-[#737373]">
+              Password updates take effect immediately across your active sessions.
+            </p>
+          </form>
+        </section>
       </div>
     </div>
   );
 }
-

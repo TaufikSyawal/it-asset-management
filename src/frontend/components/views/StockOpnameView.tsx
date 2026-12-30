@@ -425,231 +425,245 @@ export default function StockOpnameView({
     };
 
     const isCompleted = activeSession.status === "COMPLETED";
+    const pendingOrMissingCount = Math.max(0, stats.totalExpected - stats.scannedCount);
 
     return (
-      <div className="space-y-6">
-        {/* Top Breadcrumb & Control Bar */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-3 border-b border-[#E5E5E5]">
-          <div className="flex items-center gap-3">
+      <div className="flex flex-col gap-5">
+        {/* 1. Session Header Bar */}
+        <section className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-[#E5E5E5]">
+          <div className="flex items-start gap-3 min-w-0">
             <button
+              type="button"
               onClick={() => setActiveSessionId(null)}
-              className="p-2 rounded-md border border-[#E5E5E5] bg-white hover:bg-[#F5F5F5] text-[#525252] transition-colors"
+              aria-label="Back to Stock Opname sessions"
+              className="w-9 h-9 rounded-md border border-[#E5E5E5] bg-white hover:bg-[#F5F5F5] text-[#525252] hover:text-[#171717] flex items-center justify-center transition-colors shrink-0 mt-0.5"
             >
               <ArrowLeft className="w-4 h-4" />
             </button>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="font-mono font-num text-xs font-semibold px-2 py-0.5 rounded bg-[#171717] text-white">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-mono font-num tabular-nums text-xs font-medium px-2 py-0.5 rounded bg-[#171717] text-white">
                   {activeSession.sessionNumber}
                 </span>
                 <span
-                  className={`text-[10px] font-semibold px-2 py-0.5 rounded-full uppercase tracking-wider ${
+                  className={`inline-flex items-center gap-1.5 text-xs font-medium px-2 py-0.5 rounded-full ${
                     isCompleted
                       ? "bg-[#EBF9F4] text-[#097350]"
-                      : "bg-[#EEF2FC] text-[#283890]"
+                      : "bg-[#EEF2FC] text-[#3C61BE]"
                   }`}
                 >
-                  {activeSession.status}
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      isCompleted ? "bg-[#1BB17D]" : "bg-[#3C61BE]"
+                    }`}
+                  />
+                  {isCompleted ? "Completed" : "In progress"}
                 </span>
                 {activeSession.company && (
-                  <EntityBadge code={activeSession.company.code} prefix="Entity:" size="xs" />
+                  <EntityBadge code={activeSession.company.code} size="xs" showDot />
                 )}
               </div>
-              <h2 className="text-base font-semibold text-[#171717] mt-1">{activeSession.title}</h2>
-              <p className="text-xs text-[#737373]">
-                Auditor: <strong>{activeSession.conductedBy || currentUserName}</strong> • Scope:{" "}
-                {activeSession.locationScope || "All Locations"} • {activeSession.categoryScope || "All Categories"}
+              <h2 className="text-lg leading-6 tracking-[-0.01em] font-semibold text-[#171717] mt-1.5">
+                {activeSession.title}
+              </h2>
+              <p className="text-[13px] text-[#525252] mt-0.5">
+                Auditor: <span className="font-medium text-[#171717]">{activeSession.conductedBy || currentUserName}</span> · Scope:{" "}
+                {activeSession.locationScope || "All locations"} · {activeSession.categoryScope || "All categories"}
               </p>
             </div>
           </div>
 
-          {/* Action Buttons */}
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => {
                 const sessionAssets = (activeSession.items || []).map((i) => i.asset);
                 onOpenLabelModal(sessionAssets);
               }}
-              className="inline-flex items-center gap-1.5 px-3 py-2 bg-white border border-[#E5E5E5] text-[#525252] rounded-md text-xs font-medium hover:bg-[#F5F5F5] transition-colors"
+              className="inline-flex items-center gap-1.5 h-9 px-3.5 bg-white border border-[#E5E5E5] text-[#171717] rounded-md text-[13px] font-medium hover:bg-[#F5F5F5] transition-colors whitespace-nowrap"
             >
-              <Printer className="w-3.5 h-3.5 text-[#737373]" />
-              Print QR Labels
+              <Printer className="w-4 h-4 text-[#525252]" strokeWidth={1.75} />
+              <span>Print QR labels</span>
             </button>
 
             <button
               type="button"
               onClick={() => handleExportSession(activeSession.id)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 bg-white border border-[#E5E5E5] text-[#525252] rounded-md text-xs font-medium hover:bg-[#F5F5F5] transition-colors"
+              className="inline-flex items-center gap-1.5 h-9 px-3.5 bg-white border border-[#E5E5E5] text-[#171717] rounded-md text-[13px] font-medium hover:bg-[#F5F5F5] transition-colors whitespace-nowrap"
             >
-              <Download className="w-3.5 h-3.5 text-[#737373]" />
-              Export Excel
+              <Download className="w-4 h-4 text-[#525252]" strokeWidth={1.75} />
+              <span>Export Excel</span>
             </button>
 
             {!isCompleted && permissions.canReconcileStockOpname && (
               <button
                 type="button"
                 onClick={() => setIsReconcileModalOpen(true)}
-                className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#097350] text-white rounded-md text-xs font-semibold hover:bg-[#075c40] transition-colors"
+                className="inline-flex items-center gap-1.5 h-9 px-3.5 bg-[#097350] text-white rounded-md text-[13px] font-medium hover:bg-[#075c40] transition-colors whitespace-nowrap"
               >
-                <ShieldCheck className="w-4 h-4" />
-                Reconcile Inventory
+                <ShieldCheck className="w-4 h-4" strokeWidth={1.75} />
+                <span>Reconcile inventory</span>
               </button>
             )}
           </div>
-        </div>
+        </section>
 
-        {/* Progress & Discrepancy KPI Cards */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5">
-          <div className="bg-white p-3 rounded-lg border border-[#E5E5E5]">
-            <span className="text-[10px] font-semibold text-[#737373] uppercase tracking-tight block">
-              Audit Progress
-            </span>
-            <div className="text-lg font-bold font-num text-[#5B0017] mt-1">
-              {stats.progressPercentage}%
+        {/* 2. Unified Progress & Discrepancy Summary Strip */}
+        <section className="bg-white rounded-lg border border-[#E5E5E5] overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-[#F0F0F0] flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-baseline gap-2 flex-wrap">
+              <span className="text-sm font-semibold text-[#171717]">Audit completion</span>
+              <span className="font-mono font-num tabular-nums text-sm font-semibold text-[#5B0017]">
+                {stats.progressPercentage}%
+              </span>
+              <span className="font-mono font-num tabular-nums text-xs text-[#737373]">
+                ({stats.scannedCount} of {stats.totalExpected} assets scanned)
+              </span>
             </div>
-            <div className="w-full bg-[#F0F0F0] rounded-full h-1.5 mt-1.5 overflow-hidden">
+            <div
+              className="flex-1 min-w-[200px] max-w-md h-2 rounded-full bg-[#F0F0F0] overflow-hidden"
+              role="progressbar"
+              aria-valuenow={stats.progressPercentage}
+              aria-valuemin={0}
+              aria-valuemax={100}
+            >
               <div
-                className="bg-[#5B0017] h-1.5 rounded-full transition-all"
-                style={{ width: `${stats.progressPercentage}%` }}
+                className="h-full rounded-full bg-[#5B0017] transition-all"
+                style={{ width: `${Math.min(100, stats.progressPercentage)}%` }}
               />
             </div>
           </div>
 
-          <div className="bg-white p-3 rounded-lg border border-[#E5E5E5]">
-            <span className="text-[10px] font-semibold text-[#737373] uppercase tracking-tight block">
-              Expected
-            </span>
-            <div className="text-lg font-bold font-num text-[#171717] mt-1">{stats.totalExpected}</div>
-            <span className="text-[10px] text-[#737373]">Snapshot scope</span>
-          </div>
-
-          <div className="bg-white p-3 rounded-lg border border-[#E5E5E5]">
-            <span className="text-[10px] font-semibold text-[#737373] uppercase tracking-tight block">
-              Scanned
-            </span>
-            <div className="text-lg font-bold font-num text-[#3C61BE] mt-1">{stats.scannedCount}</div>
-            <span className="text-[10px] text-[#737373]">Physical scans</span>
-          </div>
-
-          <div className="bg-white p-3 rounded-lg border border-[#1BB17D]/30 bg-[#EBF9F4]/40">
-            <span className="text-[10px] font-semibold text-[#097350] uppercase tracking-tight block">
-              Verified
-            </span>
-            <div className="text-lg font-bold font-num text-[#097350] mt-1">{stats.verifiedCount}</div>
-            <span className="text-[10px] text-[#097350]/80">Matched 100%</span>
-          </div>
-
-          <div className="bg-white p-3 rounded-lg border border-amber-200 bg-amber-50/30">
-            <span className="text-[10px] font-semibold text-amber-700 uppercase tracking-tight block">
-              Location Diff
-            </span>
-            <div className="text-lg font-bold font-num text-amber-700 mt-1">
-              {stats.locationMismatchCount}
+          <dl className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 divide-y sm:divide-y-0 sm:divide-x divide-[#F0F0F0]">
+            <div className="px-4 py-3">
+              <dt className="text-xs font-medium text-[#525252]">Expected</dt>
+              <dd className="mt-1 text-xl font-semibold font-mono font-num tabular-nums text-[#171717]">
+                {stats.totalExpected}
+              </dd>
             </div>
-            <span className="text-[10px] text-amber-700/80">Room mismatch</span>
-          </div>
-
-          <div className="bg-white p-3 rounded-lg border border-amber-200 bg-amber-50/30">
-            <span className="text-[10px] font-semibold text-amber-700 uppercase tracking-tight block">
-              User Diff
-            </span>
-            <div className="text-lg font-bold font-num text-amber-700 mt-1">{stats.userMismatchCount}</div>
-            <span className="text-[10px] text-amber-700/80">Custodian diff</span>
-          </div>
-
-          <div className={`p-3 rounded-lg border ${
-            isCompleted ? "bg-rose-50/30 border-rose-200" : "bg-white border-[#E5E5E5]"
-          }`}>
-            <span className={`text-[10px] font-semibold uppercase tracking-tight block ${
-              isCompleted ? "text-[#E51227]" : "text-[#737373]"
-            }`}>
-              {isCompleted ? "Missing" : "Pending"}
-            </span>
-            <div className={`text-lg font-bold font-num mt-1 ${
-              isCompleted ? "text-[#E51227]" : "text-[#171717]"
-            }`}>
-              {stats.totalExpected - stats.scannedCount}
+            <div className="px-4 py-3">
+              <dt className="text-xs font-medium text-[#525252]">Scanned</dt>
+              <dd className="mt-1 text-xl font-semibold font-mono font-num tabular-nums text-[#3C61BE]">
+                {stats.scannedCount}
+              </dd>
             </div>
-            <span className="text-[10px] text-[#737373]">
-              {isCompleted ? "Reconciled missing" : "Not yet scanned"}
-            </span>
-          </div>
+            <div className="px-4 py-3">
+              <dt className="text-xs font-medium text-[#525252]">Verified</dt>
+              <dd className="mt-1 text-xl font-semibold font-mono font-num tabular-nums text-[#097350]">
+                {stats.verifiedCount}
+              </dd>
+            </div>
+            <div className="px-4 py-3">
+              <dt className="text-xs font-medium text-[#525252]">Location diff</dt>
+              <dd className="mt-1 text-xl font-semibold font-mono font-num tabular-nums text-[#B45309]">
+                {stats.locationMismatchCount}
+              </dd>
+            </div>
+            <div className="px-4 py-3">
+              <dt className="text-xs font-medium text-[#525252]">User diff</dt>
+              <dd className="mt-1 text-xl font-semibold font-mono font-num tabular-nums text-[#B45309]">
+                {stats.userMismatchCount}
+              </dd>
+            </div>
+            <div className="px-4 py-3">
+              <dt className="text-xs font-medium text-[#525252]">
+                {isCompleted ? "Missing" : "Pending"}
+              </dt>
+              <dd
+                className={`mt-1 text-xl font-semibold font-mono font-num tabular-nums ${
+                  isCompleted ? "text-[#E51227]" : "text-[#525252]"
+                }`}
+              >
+                {pendingOrMissingCount}
+              </dd>
+            </div>
+            <div className="px-4 py-3">
+              <dt className="text-xs font-medium text-[#525252]">Unexpected</dt>
+              <dd className="mt-1 text-xl font-semibold font-mono font-num tabular-nums text-[#3C61BE]">
+                {stats.unexpectedCount}
+              </dd>
+            </div>
+          </dl>
+        </section>
 
-          <div className="bg-white p-3 rounded-lg border border-[#3C61BE]/30 bg-[#EEF2FC]/40">
-            <span className="text-[10px] font-semibold text-[#283890] uppercase tracking-tight block">
-              Unexpected
-            </span>
-            <div className="text-lg font-bold font-num text-[#3C61BE] mt-1">{stats.unexpectedCount}</div>
-            <span className="text-[10px] text-[#283890]/80">Extra found</span>
-          </div>
-        </div>
-
-        {/* Live Scanner Dock & Configuration */}
+        {/* 3. Live Scanner & Field Config Card */}
         {!isCompleted && (
-          <div className="space-y-3">
-            {/* Auditor Field Configuration Banner */}
-            <div className="bg-[#F5F5F5] border border-[#E5E5E5] p-3.5 rounded-lg flex flex-wrap items-center justify-between gap-3 text-xs">
-              <div className="flex flex-wrap items-center gap-3">
-                <div className="flex items-center gap-1.5">
-                  <MapPin className="w-3.5 h-3.5 text-[#737373]" />
-                  <span className="font-semibold text-[#525252]">Scan Location:</span>
+          <section className="bg-white rounded-lg border border-[#E5E5E5] overflow-hidden">
+            {/* Compact Field Config Strip */}
+            <div className="px-5 py-3 bg-[#F5F5F5] border-b border-[#E5E5E5] flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-4">
+                <div className="flex items-center gap-2">
+                  <MapPin className="w-4 h-4 text-[#737373] shrink-0" />
+                  <label
+                    htmlFor="stock-opname-scan-location"
+                    className="text-xs font-medium text-[#525252] whitespace-nowrap"
+                  >
+                    Scan location
+                  </label>
                   <input
+                    id="stock-opname-scan-location"
                     type="text"
                     value={currentScanLocation}
                     onChange={(e) => setCurrentScanLocation(e.target.value)}
                     placeholder="e.g. Floor 4 Server Room"
-                    className="px-2.5 py-1 text-xs border border-[#E5E5E5] rounded-md bg-white focus:border-[#5B0017] focus:outline-none"
+                    className="h-8 w-52 px-2.5 text-[13px] border border-[#E5E5E5] rounded-md bg-white text-[#171717] focus:outline-none focus:border-[#881237] focus:ring-2 focus:ring-[#5B0017]/15"
                   />
                 </div>
 
-                <div className="flex items-center gap-1.5">
-                  <span className="font-semibold text-[#525252]">Observed Condition:</span>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-medium text-[#525252] whitespace-nowrap">
+                    Observed condition
+                  </span>
                   <Select
                     size="compact"
                     value={currentScanCondition}
                     onValueChange={(val) => setCurrentScanCondition(val as PhysicalCondition)}
                     aria-label="Current scan condition"
-                    className="min-w-[125px]"
+                    className="min-w-[130px]"
                     options={[
-                      { value: "EXCELLENT", label: "EXCELLENT" },
-                      { value: "GOOD", label: "GOOD" },
-                      { value: "FAIR", label: "FAIR" },
-                      { value: "POOR", label: "POOR" },
-                      { value: "DAMAGED", label: "DAMAGED" },
+                      { value: "EXCELLENT", label: "Excellent" },
+                      { value: "GOOD", label: "Good" },
+                      { value: "FAIR", label: "Fair" },
+                      { value: "POOR", label: "Poor" },
+                      { value: "DAMAGED", label: "Damaged" },
                     ]}
                   />
                 </div>
               </div>
 
-              <div className="text-[11px] text-[#737373]">
-                Auditing as: <strong className="text-[#171717]">{activeSession.conductedBy || currentUserName}</strong>
+              <div className="text-xs font-mono tabular-nums text-[#525252]">
+                Auditing as{" "}
+                <strong className="font-medium text-[#171717]">
+                  {activeSession.conductedBy || currentUserName}
+                </strong>
               </div>
             </div>
 
-            <StockOpnameAuditReviewPanel
-              pendingAudit={pendingAudit}
-              auditSuccessConfirmation={auditSuccessConfirmation}
-              sessionNumber={activeSession.sessionNumber}
-              auditorName={activeSession.conductedBy || currentUserName}
-              isConfirming={isConfirmingAudit}
-              onChangePending={setPendingAudit}
-              onConfirm={handleConfirmAudit}
-              onRescan={handleRescan}
-              onCancel={handleCancelAudit}
-              onScanNext={handleScanNext}
-            />
+            <div className="p-5 flex flex-col gap-4">
+              <StockOpnameAuditReviewPanel
+                pendingAudit={pendingAudit}
+                auditSuccessConfirmation={auditSuccessConfirmation}
+                sessionNumber={activeSession.sessionNumber}
+                auditorName={activeSession.conductedBy || currentUserName}
+                isConfirming={isConfirmingAudit}
+                onChangePending={setPendingAudit}
+                onConfirm={handleConfirmAudit}
+                onRescan={handleRescan}
+                onCancel={handleCancelAudit}
+                onScanNext={handleScanNext}
+              />
 
-            {/* Camera & Barcode Scanner Component */}
-            <QRCameraScanner
-              ref={scannerRef}
-              onScan={handleScanSubmit}
-              isPaused={isScannerPaused}
-              activeSessionId={activeSession.id}
-              defaultLocation={currentScanLocation}
-              placeholder="Scan QR or enter Asset Tag (e.g. GMD-NB-001) / Serial / Asset ID..."
-            />
-          </div>
+              {/* Camera & Barcode Scanner Component */}
+              <QRCameraScanner
+                ref={scannerRef}
+                onScan={handleScanSubmit}
+                isPaused={isScannerPaused}
+                activeSessionId={activeSession.id}
+                defaultLocation={currentScanLocation}
+                placeholder="Scan barcode or enter asset tag / serial number..."
+              />
+            </div>
+          </section>
         )}
 
         <StockOpnameItemsTable

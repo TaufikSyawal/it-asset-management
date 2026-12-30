@@ -46,80 +46,77 @@ export default function StockOpnameAuditReviewPanel({
   return (
     <>
       {auditSuccessConfirmation && (
-        <div className="bg-emerald-50/80 border border-emerald-300 rounded-lg p-5 space-y-3">
+        <div className="bg-[#EBF9F4] border border-[#097350]/30 rounded-lg p-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="flex items-center gap-3.5">
-              <div className="p-2.5 rounded-lg bg-emerald-100 text-emerald-700 border border-emerald-300">
-                <CheckCircle2 className="w-6 h-6 text-emerald-600" />
+            <div className="flex items-start gap-3">
+              <div className="w-9 h-9 rounded-md bg-white border border-[#097350]/20 text-[#097350] flex items-center justify-center shrink-0">
+                <CheckCircle2 className="w-5 h-5" />
               </div>
               <div>
-                <div className="flex items-center gap-2">
-                  <h4 className="text-sm font-semibold text-emerald-950">
-                    Audit Successfully Confirmed
+                <div className="flex flex-wrap items-center gap-2">
+                  <h4 className="text-sm font-semibold text-[#171717]">
+                    Audit confirmed
                   </h4>
-                  <span className="font-mono font-num text-xs font-semibold px-2 py-0.5 rounded bg-emerald-200 text-emerald-900">
+                  <span className="font-mono font-num tabular-nums text-xs font-semibold px-2 py-0.5 rounded bg-white border border-[#E5E5E5] text-[#171717]">
                     {auditSuccessConfirmation.assetTag}
                   </span>
-                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 uppercase">
+                  <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-white text-[#097350] border border-[#097350]/30">
                     {auditSuccessConfirmation.status}
                   </span>
                 </div>
-                <p className="text-xs text-emerald-800 mt-1">
-                  <strong>{auditSuccessConfirmation.assetName}</strong> • Audited Location:{" "}
-                  <strong>{auditSuccessConfirmation.location}</strong> • Condition:{" "}
-                  <strong>{auditSuccessConfirmation.condition}</strong>
+                <p className="text-xs text-[#525252] mt-1">
+                  <strong className="text-[#171717]">{auditSuccessConfirmation.assetName}</strong> · Location:{" "}
+                  <strong className="text-[#171717]">{auditSuccessConfirmation.location}</strong> · Condition:{" "}
+                  <strong className="text-[#171717]">{auditSuccessConfirmation.condition}</strong>
                 </p>
-                <p className="text-[11px] text-emerald-700/80 mt-0.5">
+                <p className="text-[11px] font-mono tabular-nums text-[#737373] mt-0.5">
                   {auditSuccessConfirmation.message} at {auditSuccessConfirmation.timestamp}
                 </p>
               </div>
             </div>
 
-            <div className="flex items-center gap-2 self-start sm:self-auto">
-              <button
-                type="button"
-                onClick={onScanNext}
-                className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#097350] text-white text-xs font-semibold rounded-md hover:bg-[#075c40] transition-colors"
-              >
-                <Camera className="w-4 h-4" />
-                Scan Next Asset
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={onScanNext}
+              className="inline-flex items-center gap-2 h-9 px-4 bg-[#097350] text-white text-[13px] font-medium rounded-md hover:bg-[#075c40] transition-colors shrink-0 self-start sm:self-auto"
+            >
+              <Camera className="w-4 h-4" />
+              <span>Scan next asset</span>
+            </button>
           </div>
         </div>
       )}
 
       {pendingAudit && (
-        <div className="bg-white rounded-lg border-2 border-[#5B0017] p-5 sm:p-6 space-y-5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[#E5E5E5]">
+        <div className="bg-white rounded-lg border border-[#5B0017] p-5 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3.5 border-b border-[#E5E5E5]">
             <div className="flex items-center gap-3">
-              <div className="p-2.5 rounded-lg bg-brand-50 text-[#5B0017] border border-brand-200">
+              <div className="w-9 h-9 rounded-md bg-[#F5E9EC] text-[#5B0017] flex items-center justify-center shrink-0">
                 <ClipboardCheck className="w-5 h-5" />
               </div>
               <div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <h3 className="text-sm font-semibold text-[#171717]">
-                    Asset Audit Review & Verification
+                    Asset audit review &amp; verification
                   </h3>
                   <span
-                    className={`text-[10px] font-semibold px-2 py-0.5 rounded-full uppercase tracking-wider ${
+                    className={`text-xs font-medium px-2 py-0.5 rounded-full ${
                       pendingAudit.isUnexpected
-                        ? "bg-indigo-100 text-indigo-800 border border-indigo-200"
+                        ? "bg-[#EEF2FC] text-[#3C61BE]"
                         : pendingAudit.hasLocationMismatch
-                        ? "bg-amber-100 text-amber-800 border border-amber-200"
-                        : "bg-emerald-100 text-emerald-800 border border-emerald-200"
+                          ? "bg-[#FEF3C7] text-[#92400E]"
+                          : "bg-[#EBF9F4] text-[#097350]"
                     }`}
                   >
                     {pendingAudit.isUnexpected
-                      ? "Unexpected (Not in scope)"
+                      ? "Unexpected (not in scope)"
                       : pendingAudit.hasLocationMismatch
-                      ? "Location Discrepancy"
-                      : "Expected Asset"}
+                        ? "Location discrepancy"
+                        : "Expected asset"}
                   </span>
                 </div>
-                <p className="text-xs text-[#737373] mt-0.5">
-                  Review physical condition and location below. No changes are saved until you
-                  click <strong>Confirm Audit</strong>.
+                <p className="text-xs text-[#525252] mt-0.5">
+                  Review physical condition and location below before saving.
                 </p>
               </div>
             </div>
@@ -128,33 +125,31 @@ export default function StockOpnameAuditReviewPanel({
               <button
                 type="button"
                 onClick={onRescan}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-[#E5E5E5] bg-white text-[#525252] text-xs font-medium hover:bg-[#F5F5F5] transition-colors"
+                className="inline-flex items-center gap-1.5 h-8 px-3 rounded-md border border-[#E5E5E5] bg-white text-[#171717] text-xs font-medium hover:bg-[#F5F5F5] transition-colors"
                 title="Discard scan and reactivate camera"
               >
-                <RefreshCw className="w-3.5 h-3.5 text-[#737373]" />
-                Rescan
+                <RefreshCw className="w-3.5 h-3.5 text-[#525252]" />
+                <span>Rescan</span>
               </button>
               <button
                 type="button"
                 onClick={onCancel}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-[#E5E5E5] bg-white text-[#525252] text-xs font-medium hover:bg-[#F5F5F5] transition-colors"
+                className="inline-flex items-center gap-1.5 h-8 px-3 rounded-md border border-[#E5E5E5] bg-white text-[#525252] text-xs font-medium hover:bg-[#F5F5F5] hover:text-[#171717] transition-colors"
                 title="Cancel audit and turn off camera"
               >
-                <X className="w-3.5 h-3.5 text-[#737373]" />
-                Cancel
+                <X className="w-3.5 h-3.5" />
+                <span>Cancel</span>
               </button>
             </div>
           </div>
 
-          <div className="p-4 bg-[#F5F5F5] rounded-lg border border-[#E5E5E5] grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+          <div className="p-4 bg-[#F5F5F5] rounded-md border border-[#E5E5E5] grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
             <div>
-              <span className="text-[10px] font-semibold text-[#737373] uppercase tracking-tight block">
-                Asset Tag
-              </span>
-              <div className="font-mono font-num text-sm font-semibold text-[#171717] mt-0.5 flex items-center gap-2">
+              <span className="text-xs font-medium text-[#525252] block">Asset tag</span>
+              <div className="font-mono font-num tabular-nums text-sm font-semibold text-[#171717] mt-1 flex items-center gap-2">
                 <span>{pendingAudit.asset.assetTag}</span>
                 {pendingAudit.asset.company && (
-                  <EntityBadge code={pendingAudit.asset.company.code} size="xs" />
+                  <EntityBadge code={pendingAudit.asset.company.code} size="xs" showDot />
                 )}
               </div>
               <p className="text-[#525252] font-medium mt-1 truncate">
@@ -163,40 +158,40 @@ export default function StockOpnameAuditReviewPanel({
             </div>
 
             <div>
-              <span className="text-[10px] font-semibold text-[#737373] uppercase tracking-tight block">
-                Hardware Model & Serial
+              <span className="text-xs font-medium text-[#525252] block">
+                Hardware model &amp; serial
               </span>
-              <p className="text-[#171717] font-medium mt-0.5 truncate">
-                {pendingAudit.asset.model || "Standard Asset"}
+              <p className="text-[#171717] font-medium mt-1 truncate">
+                {pendingAudit.asset.model || "Standard asset"}
               </p>
-              <p className="text-[#737373] font-mono font-num text-[11px] mt-0.5">
+              <p className="text-[#525252] font-mono font-num tabular-nums text-xs mt-0.5">
                 SN: {pendingAudit.asset.serialNumber || "None"}
               </p>
             </div>
 
             <div>
-              <span className="text-[10px] font-semibold text-[#737373] uppercase tracking-tight block">
-                Registered Custodian
+              <span className="text-xs font-medium text-[#525252] block">
+                Registered custodian
               </span>
-              <p className="text-[#171717] font-medium mt-0.5 flex items-center gap-1.5">
+              <p className="text-[#171717] font-medium mt-1 flex items-center gap-1.5">
                 <User className="w-3.5 h-3.5 text-[#737373]" />
-                {pendingAudit.expectedEmployeeName || "Unassigned / Pool"}
+                <span>{pendingAudit.expectedEmployeeName || "Unassigned / Pool"}</span>
               </p>
-              <span className="text-[#737373] text-[11px]">
+              <span className="text-[#525252] text-xs mt-0.5 block">
                 Category: {pendingAudit.asset.category}
               </span>
             </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="p-4 bg-white rounded-lg border border-[#E5E5E5] space-y-2">
-              <div className="flex items-center justify-between">
+            <div className="p-4 bg-white rounded-md border border-[#E5E5E5] space-y-2">
+              <div className="flex items-center justify-between gap-2">
                 <label className="text-xs font-semibold text-[#171717] flex items-center gap-1.5">
                   <MapPin className="w-3.5 h-3.5 text-[#737373]" />
-                  Audit Location
+                  <span>Audit location</span>
                 </label>
-                <span className="text-[10px] text-[#737373]">
-                  Expected: <strong>{pendingAudit.expectedLocation}</strong>
+                <span className="text-xs text-[#525252]">
+                  Expected: <strong className="text-[#171717]">{pendingAudit.expectedLocation}</strong>
                 </span>
               </div>
               <input
@@ -216,24 +211,24 @@ export default function StockOpnameAuditReviewPanel({
                   );
                 }}
                 placeholder="e.g. Server Room Floor 3"
-                className="w-full px-3 py-2 text-xs border border-[#E5E5E5] rounded-md bg-[#F5F5F5] focus:bg-white focus:border-[#5B0017] focus:ring-1 focus:ring-[#5B0017]/20 focus:outline-none transition-colors font-medium"
+                className="w-full h-9 px-3 text-[13px] border border-[#E5E5E5] rounded-md bg-white text-[#171717] focus:outline-none focus:border-[#881237] focus:ring-2 focus:ring-[#5B0017]/15 transition-colors"
               />
               {pendingAudit.hasLocationMismatch && (
-                <p className="text-[11px] text-amber-700 bg-amber-50 px-2.5 py-1 rounded-md flex items-center gap-1">
-                  <AlertTriangle className="w-3 h-3 shrink-0" />
-                  Location differs from snapshot. Will record as location discrepancy.
+                <p className="text-xs text-[#92400E] bg-[#FEF3C7] px-2.5 py-1.5 rounded flex items-center gap-1.5">
+                  <AlertTriangle className="w-3.5 h-3.5 text-[#B45309] shrink-0" />
+                  <span>Location differs from snapshot. Will record as discrepancy.</span>
                 </p>
               )}
             </div>
 
-            <div className="p-4 bg-white rounded-lg border border-[#E5E5E5] space-y-2">
-              <div className="flex items-center justify-between">
+            <div className="p-4 bg-white rounded-md border border-[#E5E5E5] space-y-2">
+              <div className="flex items-center justify-between gap-2">
                 <label className="text-xs font-semibold text-[#171717] flex items-center gap-1.5">
                   <ShieldCheck className="w-3.5 h-3.5 text-[#737373]" />
-                  Physical Condition
+                  <span>Physical condition</span>
                 </label>
-                <span className="text-[10px] text-[#737373]">
-                  Expected: <strong>{pendingAudit.expectedCondition}</strong>
+                <span className="text-xs text-[#525252]">
+                  Expected: <strong className="text-[#171717]">{pendingAudit.expectedCondition}</strong>
                 </span>
               </div>
               <Select
@@ -253,25 +248,25 @@ export default function StockOpnameAuditReviewPanel({
                 aria-label="Actual physical condition"
                 className="w-full"
                 options={[
-                  { value: "EXCELLENT", label: "EXCELLENT (Pristine, no defects)" },
-                  { value: "GOOD", label: "GOOD (Normal wear, fully functional)" },
-                  { value: "FAIR", label: "FAIR (Noticeable scratches/wear, operable)" },
-                  { value: "POOR", label: "POOR (Degraded, functional issues)" },
-                  { value: "DAMAGED", label: "DAMAGED (Hardware broken, repair required)" },
+                  { value: "EXCELLENT", label: "Excellent (Pristine, no defects)" },
+                  { value: "GOOD", label: "Good (Normal wear, functional)" },
+                  { value: "FAIR", label: "Fair (Minor wear, operable)" },
+                  { value: "POOR", label: "Poor (Functional issues)" },
+                  { value: "DAMAGED", label: "Damaged (Repair required)" },
                 ]}
               />
               {pendingAudit.hasConditionMismatch && (
-                <p className="text-[11px] text-[#283890] bg-[#EEF2FC] px-2.5 py-1 rounded-md flex items-center gap-1">
-                  <CheckCircle2 className="w-3 h-3 shrink-0 text-[#3C61BE]" />
-                  Condition updated from baseline snapshot.
+                <p className="text-xs text-[#3C61BE] bg-[#EEF2FC] px-2.5 py-1.5 rounded flex items-center gap-1.5">
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-[#3C61BE]" />
+                  <span>Condition updated from baseline snapshot.</span>
                 </p>
               )}
             </div>
           </div>
 
-          <div className="space-y-1">
-            <label className="text-xs font-medium text-[#525252]">
-              Auditor Field Notes (Optional)
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium text-[#171717]">
+              Auditor field notes <span className="text-[#737373] font-normal">(optional)</span>
             </label>
             <input
               type="text"
@@ -281,57 +276,57 @@ export default function StockOpnameAuditReviewPanel({
                 onChangePending((prev) => (prev ? { ...prev, actualNotes: notes } : null));
               }}
               placeholder="Add observations, accessory checks, or maintenance notes..."
-              className="w-full px-3 py-2 text-xs border border-[#E5E5E5] rounded-md bg-[#F5F5F5] focus:bg-white focus:border-[#5B0017] focus:ring-1 focus:ring-[#5B0017]/20 focus:outline-none transition-colors"
+              className="w-full h-9 px-3 text-[13px] border border-[#E5E5E5] rounded-md bg-white text-[#171717] focus:outline-none focus:border-[#881237] focus:ring-2 focus:ring-[#5B0017]/15 transition-colors"
             />
           </div>
 
           {pendingAudit.isUnexpected && (
-            <div className="p-3 bg-indigo-50 border border-indigo-200 rounded-lg text-xs text-indigo-900 flex items-start gap-2.5">
-              <ShieldAlert className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
+            <div className="p-3 bg-[#EEF2FC] border border-[#3C61BE]/30 rounded-md text-xs text-[#3C61BE] flex items-start gap-2.5">
+              <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
               <div>
-                <strong className="block font-semibold">Unexpected Asset Notice</strong>
+                <strong className="block font-semibold text-[#171717]">Unexpected asset notice</strong>
                 This asset was not included in the original snapshot for session {sessionNumber}.
                 Confirming will register it as an audited extra asset.
               </div>
             </div>
           )}
 
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-[#E5E5E5]">
-            <div className="text-[11px] text-[#737373]">
-              Auditing as: <strong className="text-[#171717]">{auditorName}</strong>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-[#F0F0F0]">
+            <div className="text-xs text-[#525252]">
+              Auditing as <strong className="font-medium text-[#171717]">{auditorName}</strong>
             </div>
 
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={onCancel}
-                className="w-full sm:w-auto px-4 py-2 rounded-md border border-[#E5E5E5] bg-white text-[#525252] text-xs font-medium hover:bg-[#F5F5F5] transition-colors"
+                className="h-9 px-4 rounded-md border border-[#E5E5E5] bg-white text-[#171717] text-[13px] font-medium hover:bg-[#F5F5F5] transition-colors"
               >
                 Cancel
               </button>
               <button
                 type="button"
                 onClick={onRescan}
-                className="w-full sm:w-auto px-4 py-2 rounded-md border border-[#E5E5E5] bg-[#F5F5F5] text-[#171717] text-xs font-medium hover:bg-neutral-200 transition-colors flex items-center justify-center gap-1.5"
+                className="h-9 px-4 rounded-md border border-[#E5E5E5] bg-[#F5F5F5] text-[#171717] text-[13px] font-medium hover:bg-[#E5E5E5] transition-colors inline-flex items-center gap-1.5"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
-                Rescan
+                <span>Rescan</span>
               </button>
               <button
                 type="button"
                 onClick={onConfirm}
                 disabled={isConfirming}
-                className="w-full sm:w-auto px-6 py-2 rounded-md bg-[#097350] text-white text-xs font-semibold hover:bg-[#075c40] disabled:opacity-50 transition-colors flex items-center justify-center gap-2"
+                className="h-9 px-5 rounded-md bg-[#097350] text-white text-[13px] font-medium hover:bg-[#075c40] disabled:opacity-50 transition-colors inline-flex items-center gap-1.5"
               >
                 {isConfirming ? (
                   <>
-                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                    Recording Audit...
+                    <RefreshCw className="w-4 h-4 animate-spin" />
+                    <span>Recording...</span>
                   </>
                 ) : (
                   <>
                     <CheckCircle2 className="w-4 h-4" />
-                    Confirm Audit
+                    <span>Confirm audit</span>
                   </>
                 )}
               </button>

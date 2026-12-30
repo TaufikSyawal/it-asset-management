@@ -1,10 +1,12 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { CompanyDTO, AssetCategory, AssetDTO } from "@/shared/types";
+import { sortByEntityOrder } from "@/shared/format";
 import { createStockOpnameSession } from "@/frontend/services/stockOpnameService";
-import { X, Layers, AlertCircle, CheckCircle2, Building, MapPin, Tag, User } from "lucide-react";
+import { X, QrCode, AlertCircle } from "lucide-react";
 import { Select } from "@/frontend/components/ui/Select";
+import { useToast } from "@/frontend/components/ui/ToastProvider";
 
 interface NewStockOpnameModalProps {
   isOpen: boolean;
@@ -15,15 +17,15 @@ interface NewStockOpnameModalProps {
   onSuccess: () => void;
 }
 
-const CATEGORIES: AssetCategory[] = [
-  "LAPTOP",
-  "DESKTOP",
-  "SERVER",
-  "MONITOR",
-  "PRINTER",
-  "NETWORK_EQUIPMENT",
-  "ACCESSORY",
-  "OTHER",
+const CATEGORIES: Array<{ value: AssetCategory; label: string }> = [
+  { value: "LAPTOP", label: "Laptops" },
+  { value: "DESKTOP", label: "Desktops" },
+  { value: "SERVER", label: "Servers" },
+  { value: "MONITOR", label: "Monitors" },
+  { value: "PRINTER", label: "Printers" },
+  { value: "NETWORK_EQUIPMENT", label: "Networking" },
+  { value: "ACCESSORY", label: "Accessories" },
+  { value: "OTHER", label: "Other" },
 ];
 
 export default function NewStockOpnameModal({
@@ -34,6 +36,7 @@ export default function NewStockOpnameModal({
   currentUserName,
   onSuccess,
 }: NewStockOpnameModalProps) {
+  const toast = useToast();
   const [title, setTitle] = useState("");
   const [companyId, setCompanyId] = useState("ALL");
   const [locationScope, setLocationScope] = useState("ALL");
@@ -43,14 +46,35 @@ export default function NewStockOpnameModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (isOpen) {
+      setTitle("");
+      setCompanyId("ALL");
+      setLocationScope("ALL");
+      setCategoryScope("ALL");
+      setConductedBy(currentUserName);
+      setNotes("");
+      setError(null);
+    }
+  }, [isOpen, currentUserName]);
+
+  useEffect(() => {
+    if (!isOpen || loading) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isOpen, loading, onClose]);
+
   if (!isOpen) return null;
 
-  // Extract unique locations from active assets
+  const orderedCompanies = sortByEntityOrder(companies);
+
   const availableLocations = Array.from(
     new Set(assets.map((a) => a.location).filter(Boolean))
   ).sort();
 
-  // Preview expected asset count based on current filter selections
   const matchingAssets = assets.filter((a) => {
     if (a.isArchived) return false;
     if (companyId !== "ALL" && a.companyId !== companyId) return false;
@@ -82,189 +106,225 @@ export default function NewStockOpnameModal({
         throw new Error(res.error);
       }
 
+      toast.success(
+        "Audit session started",
+        `${title.trim()} (${matchingAssets.length} assets)`
+      );
       onSuccess();
       onClose();
     } catch (err: any) {
-      setError(err.message);
+      const msg = err.message || "Failed to initialize stock opname session.";
+      setError(msg);
+      toast.error("Failed to start session", msg);
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-        {/* Header */}
-        <div className="p-5 border-b border-slate-200 flex items-center justify-between bg-slate-50/50">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 bg-brand-50 rounded-xl text-brand-600 border border-brand-100">
-              <Layers className="w-5 h-5" />
+    <div
+      className="fixed inset-0 z-50 overflow-y-auto bg-[#171717]/40 flex items-center justify-center p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="new-opname-modal-title"
+    >
+      <div className="bg-white rounded-lg shadow-xl border border-[#E5E5E5] w-full max-w-[560px] overflow-hidden my-6 flex flex-col">
+        {/* 1. Header */}
+        <header className="px-6 py-4 border-b border-[#E5E5E5] bg-white flex items-start justify-between gap-3">
+          <div className="flex items-start gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-md bg-[#F5E9EC] text-[#5B0017] flex items-center justify-center shrink-0 mt-0.5">
+              <QrCode className="w-5 h-5" strokeWidth={1.75} />
             </div>
-            <div>
-              <h2 className="text-sm font-bold text-slate-900">New Stock Opname Session</h2>
-              <p className="text-xs text-slate-500">
-                Initializes an audit scope and captures a permanent snapshot of expected assets
+            <div className="min-w-0">
+              <h2
+                id="new-opname-modal-title"
+                className="text-base font-semibold text-[#171717] truncate"
+              >
+                New stock opname session
+              </h2>
+              <p className="text-[13px] text-[#525252] mt-0.5">
+                Define the audit scope to capture a permanent expected asset snapshot.
               </p>
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100"
+            disabled={loading}
+            aria-label="Close modal"
+            className="w-8 h-8 rounded-md inline-flex items-center justify-center text-[#737373] hover:text-[#171717] hover:bg-[#F5F5F5] transition-colors shrink-0 disabled:opacity-50"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
-        </div>
+        </header>
 
-        {/* Form Body */}
-        <form onSubmit={handleSubmit} className="p-5 space-y-4 text-xs">
-          {error && (
-            <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-700 flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 text-rose-500 shrink-0" />
-              <span>{error}</span>
-            </div>
-          )}
+        {/* 2. Form Body */}
+        <form onSubmit={handleSubmit} className="flex flex-col">
+          <div className="p-6 flex flex-col gap-4 max-h-[70vh] overflow-y-auto">
+            {error && (
+              <div
+                role="alert"
+                className="p-2.5 bg-[#FFEDEB] border border-[#E51227]/30 rounded-md text-xs text-[#930012] flex items-start gap-2"
+              >
+                <AlertCircle className="w-4 h-4 text-[#E51227] shrink-0 mt-0.5" />
+                <span>{error}</span>
+              </div>
+            )}
 
-          {/* Session Title */}
-          <div>
-            <label className="block font-semibold text-slate-700 mb-1">
-              Audit Session Title <span className="text-rose-500">*</span>
-            </label>
-            <input
-              type="text"
-              required
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="e.g. Q1 2026 Audit - TEL Head Office Floor 4"
-              className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-brand-500 focus:outline-hidden"
-            />
-          </div>
-
-          {/* Scope Grid: Company, Location, Category */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            {/* Company Scope */}
-            <div>
-              <label className="block font-semibold text-slate-700 mb-1 flex items-center gap-1">
-                <Building className="w-3.5 h-3.5 text-slate-400" />
-                Company
+            {/* Audit Session Title */}
+            <div className="flex flex-col gap-1.5">
+              <label
+                htmlFor="audit-session-title"
+                className="text-xs font-medium text-[#171717]"
+              >
+                Audit session title <span className="text-[#E51227]">*</span>
               </label>
-              <Select
-                value={companyId}
-                onValueChange={setCompanyId}
-                aria-label="Company scope"
-                className="w-full"
-                options={[
-                  {
-                    value: "ALL",
-                    label: `All Entities ${companies.length > 0 ? `(${companies.map((c) => c.code).join("/")})` : ""}`,
-                  },
-                  ...companies.map((c) => ({
-                    value: c.id,
-                    label: `${c.code} - ${c.name}`,
-                  })),
-                ]}
+              <input
+                id="audit-session-title"
+                type="text"
+                required
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="e.g., Q2 2026 HQ Hardware Audit"
+                className="w-full h-9 px-3 bg-white border border-[#E5E5E5] rounded-md text-[13px] text-[#171717] placeholder:text-[#737373] focus:outline-none focus:border-[#881237] focus:ring-2 focus:ring-[#5B0017]/15 transition-colors"
               />
             </div>
 
-            {/* Location Scope */}
-            <div>
-              <label className="block font-semibold text-slate-700 mb-1 flex items-center gap-1">
-                <MapPin className="w-3.5 h-3.5 text-slate-400" />
-                Location
+            {/* 3-Field Scope Grid */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="flex flex-col gap-1.5">
+                <label className="text-xs font-medium text-[#171717]">
+                  Entity scope
+                </label>
+                <Select
+                  value={companyId}
+                  onValueChange={setCompanyId}
+                  aria-label="Entity scope"
+                  className="w-full"
+                  options={[
+                    {
+                      value: "ALL",
+                      label: `All entities (${
+                        orderedCompanies.length > 0
+                          ? orderedCompanies.map((c) => c.code).join(", ")
+                          : "RCI, GMD, GMC, TEL"
+                      })`,
+                    },
+                    ...orderedCompanies.map((c) => ({
+                      value: c.id,
+                      label: `${c.code} - ${c.name}`,
+                    })),
+                  ]}
+                />
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <label className="text-xs font-medium text-[#171717]">
+                  Location scope
+                </label>
+                <Select
+                  value={locationScope}
+                  onValueChange={setLocationScope}
+                  aria-label="Location scope"
+                  className="w-full"
+                  options={[
+                    { value: "ALL", label: "All locations" },
+                    ...availableLocations.map((loc) => ({ value: loc, label: loc })),
+                  ]}
+                />
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <label className="text-xs font-medium text-[#171717]">
+                  Category scope
+                </label>
+                <Select
+                  value={categoryScope}
+                  onValueChange={setCategoryScope}
+                  aria-label="Category scope"
+                  className="w-full"
+                  options={[
+                    { value: "ALL", label: "All categories" },
+                    ...CATEGORIES.map((cat) => ({ value: cat.value, label: cat.label })),
+                  ]}
+                />
+              </div>
+            </div>
+
+            {/* Lead Auditor */}
+            <div className="flex flex-col gap-1.5">
+              <label
+                htmlFor="audit-conducted-by"
+                className="text-xs font-medium text-[#171717]"
+              >
+                Auditor / lead inspector
               </label>
-              <Select
-                value={locationScope}
-                onValueChange={setLocationScope}
-                aria-label="Location scope"
-                className="w-full"
-                options={[
-                  { value: "ALL", label: "All Locations" },
-                  ...availableLocations.map((loc) => ({ value: loc, label: loc })),
-                ]}
+              <input
+                id="audit-conducted-by"
+                type="text"
+                value={conductedBy}
+                onChange={(e) => setConductedBy(e.target.value)}
+                placeholder="Full name of auditor"
+                className="w-full h-9 px-3 bg-white border border-[#E5E5E5] rounded-md text-[13px] text-[#171717] placeholder:text-[#737373] focus:outline-none focus:border-[#881237] focus:ring-2 focus:ring-[#5B0017]/15 transition-colors"
               />
             </div>
 
-            {/* Category Scope */}
-            <div>
-              <label className="block font-semibold text-slate-700 mb-1 flex items-center gap-1">
-                <Tag className="w-3.5 h-3.5 text-slate-400" />
-                Category
+            {/* Audit Notes */}
+            <div className="flex flex-col gap-1.5">
+              <label
+                htmlFor="audit-session-notes"
+                className="text-xs font-medium text-[#171717]"
+              >
+                Audit notes <span className="text-[#737373] font-normal">(optional)</span>
               </label>
-              <Select
-                value={categoryScope}
-                onValueChange={setCategoryScope}
-                aria-label="Category scope"
-                className="w-full"
-                options={[
-                  { value: "ALL", label: "All Categories" },
-                  ...CATEGORIES.map((cat) => ({ value: cat, label: cat })),
-                ]}
+              <textarea
+                id="audit-session-notes"
+                rows={2}
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder="Optional instructions or focus areas for field auditors..."
+                className="w-full px-3 py-2 bg-white border border-[#E5E5E5] rounded-md text-[13px] text-[#171717] placeholder:text-[#737373] resize-none focus:outline-none focus:border-[#881237] focus:ring-2 focus:ring-[#5B0017]/15 transition-colors"
               />
             </div>
-          </div>
 
-          {/* Scope Snapshot Preview Card */}
-          <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between">
-            <div className="space-y-0.5">
-              <span className="font-semibold text-slate-700">Expected Assets Snapshot</span>
-              <p className="text-[11px] text-slate-500">
-                Matching assets will be recorded into this session snapshot
-              </p>
-            </div>
-            <div className="text-right">
-              <span className="text-lg font-bold font-mono text-brand-600">
-                {matchingAssets.length}
+            {/* Expected Snapshot Preview Box */}
+            <div className="bg-[#F5F5F5] border border-[#E5E5E5] rounded-md px-4 py-3 flex items-center justify-between gap-4">
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-[#171717]">Snapshot scope preview</p>
+                <p className="text-xs text-[#525252] mt-0.5">
+                  Active non-archived assets matching selected filters
+                </p>
+              </div>
+              <span className="font-mono font-num tabular-nums text-sm font-semibold text-[#5B0017] whitespace-nowrap shrink-0">
+                {matchingAssets.length}{" "}
+                {matchingAssets.length === 1 ? "asset" : "assets"}
               </span>
-              <span className="text-[11px] text-slate-500 ml-1">Assets</span>
             </div>
           </div>
 
-          {/* Auditor Name */}
-          <div>
-            <label className="block font-semibold text-slate-700 mb-1 flex items-center gap-1">
-              <User className="w-3.5 h-3.5 text-slate-400" />
-              Auditor / Lead Inspector
-            </label>
-            <input
-              type="text"
-              value={conductedBy}
-              onChange={(e) => setConductedBy(e.target.value)}
-              placeholder="Full name of auditor"
-              className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-brand-500 focus:outline-hidden"
-            />
-          </div>
-
-          {/* Notes */}
-          <div>
-            <label className="block font-semibold text-slate-700 mb-1">Audit Notes / Scope Details</label>
-            <textarea
-              rows={2}
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="e.g. Quarterly compliance check for TEL HQ devices"
-              className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-brand-500 focus:outline-hidden"
-            />
-          </div>
-
-          {/* Actions */}
-          <div className="pt-3 border-t border-slate-200 flex justify-end gap-2">
+          {/* 3. Footer */}
+          <footer className="px-6 py-4 border-t border-[#F0F0F0] bg-white flex items-center justify-end gap-2">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 border border-slate-200 text-slate-700 font-semibold rounded-xl hover:bg-slate-50"
+              disabled={loading}
+              className="h-9 px-4 border border-[#E5E5E5] text-[#171717] bg-white hover:bg-[#F5F5F5] text-[13px] font-medium rounded-md transition-colors disabled:opacity-50"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={loading || matchingAssets.length === 0}
-              className="px-5 py-2 bg-brand-600 text-white font-semibold rounded-xl hover:bg-brand-700 disabled:opacity-50 transition-colors shadow-2xs"
+              className="h-9 px-4 bg-[#5B0017] hover:bg-[#881237] text-white text-[13px] font-medium rounded-md inline-flex items-center gap-1.5 transition-colors disabled:opacity-50"
             >
-              {loading ? "Initializing..." : `Initialize Session (${matchingAssets.length} Assets)`}
+              <QrCode className="w-4 h-4" />
+              <span>
+                {loading ? "Starting..." : "Start audit session"}
+              </span>
             </button>
-          </div>
+          </footer>
         </form>
       </div>
     </div>
   );
 }
-
