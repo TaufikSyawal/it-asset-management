@@ -200,6 +200,7 @@ export default function AssetTable({
             <option value="IN_USE">In Use</option>
             <option value="AVAILABLE">Available</option>
             <option value="MAINTENANCE">Maintenance</option>
+            <option value="MISSING">Missing</option>
             <option value="DISPOSED">Disposed</option>
             <option value="ARCHIVED">Archived</option>
           </select>

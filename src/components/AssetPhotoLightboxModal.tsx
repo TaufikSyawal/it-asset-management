@@ -11,6 +11,8 @@ import {
   Download,
   Star,
   Trash2,
+  AlertCircle,
+  CheckCircle2,
 } from "lucide-react";
 import { CATEGORY_LABELS, CATEGORY_COLORS } from "./AssetPhotoGallery";
 
@@ -35,9 +37,11 @@ export default function AssetPhotoLightboxModal({
   const [activePhoto, setActivePhoto] = useState<AssetPhotoDTO | null>(photo);
   const [deleting, setDeleting] = useState(false);
   const [settingPrimary, setSettingPrimary] = useState(false);
+  const [feedback, setFeedback] = useState<{ type: "success" | "error"; message: string } | null>(null);
 
   useEffect(() => {
     setActivePhoto(photo);
+    setFeedback(null);
   }, [photo]);
 
   if (!activePhoto) return null;
@@ -66,6 +70,7 @@ export default function AssetPhotoLightboxModal({
   const handleSetPrimary = async () => {
     if (!permissions.canManagePhotos || activePhoto.isPrimary) return;
     setSettingPrimary(true);
+    setFeedback(null);
 
     try {
       const res = await setPrimaryPhoto(assetId, activePhoto.id);
@@ -74,9 +79,10 @@ export default function AssetPhotoLightboxModal({
       }
 
       setActivePhoto({ ...activePhoto, isPrimary: true });
+      setFeedback({ type: "success", message: "Primary photo updated." });
       onPhotoUpdated?.();
     } catch (err: any) {
-      alert(err.message || "Failed to update primary status");
+      setFeedback({ type: "error", message: err.message || "Failed to update primary status" });
     } finally {
       setSettingPrimary(false);
     }
@@ -89,6 +95,7 @@ export default function AssetPhotoLightboxModal({
     }
 
     setDeleting(true);
+    setFeedback(null);
     try {
       const res = await deleteAssetPhoto(
         assetId,
@@ -104,7 +111,7 @@ export default function AssetPhotoLightboxModal({
       onPhotoUpdated?.();
       onClose();
     } catch (err: any) {
-      alert(err.message || "Failed to delete photo");
+      setFeedback({ type: "error", message: err.message || "Failed to delete photo" });
     } finally {
       setDeleting(false);
     }
@@ -184,6 +191,24 @@ export default function AssetPhotoLightboxModal({
             </>
           )}
         </div>
+
+        {feedback && (
+          <div
+            role={feedback.type === "error" ? "alert" : "status"}
+            className={`mx-4 mt-3 px-3 py-2 rounded-lg border text-xs flex items-center gap-2 ${
+              feedback.type === "error"
+                ? "bg-rose-950/40 border-rose-800 text-rose-200"
+                : "bg-emerald-950/40 border-emerald-800 text-emerald-200"
+            }`}
+          >
+            {feedback.type === "error" ? (
+              <AlertCircle className="w-4 h-4 shrink-0" />
+            ) : (
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+            )}
+            <span>{feedback.message}</span>
+          </div>
+        )}
 
         {/* Lightbox Footer Details */}
         <div className="p-4 bg-slate-900 border-t border-slate-800 text-slate-300 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { PhotoCategory } from "@/types";
 import { uploadAssetPhoto } from "@/services/photoService";
 import {
@@ -31,6 +31,11 @@ interface QueuedFile {
   previewUrl: string;
 }
 
+interface RejectedFile {
+  name: string;
+  message: string;
+}
+
 export default function AssetPhotoUploadModal({
   isOpen,
   onClose,
@@ -46,29 +51,49 @@ export default function AssetPhotoUploadModal({
   const [isDragging, setIsDragging] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [canRetry, setCanRetry] = useState(false);
+  const [rejectedFiles, setRejectedFiles] = useState<RejectedFile[]>([]);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!isOpen) {
+      queuedFiles.forEach((item) => URL.revokeObjectURL(item.previewUrl));
+      setQueuedFiles([]);
+      setRejectedFiles([]);
+      setError(null);
+      setCanRetry(false);
+    }
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
   const handleFilesSelected = (files: FileList | null) => {
     if (!files || files.length === 0) return;
     setError(null);
+    setCanRetry(false);
 
     const newQueued: QueuedFile[] = [];
+    const rejected: RejectedFile[] = [];
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
 
       // Validate client-side extension / mime
       const validTypes = ["image/jpeg", "image/png", "image/webp"];
       if (!validTypes.includes(file.type) && !file.name.match(/\.(jpe?g|png|webp)$/i)) {
-        setError(`"${file.name}" is not a supported image. Only JPEG, PNG, and WebP are allowed.`);
+        rejected.push({
+          name: file.name,
+          message: `"${file.name}" is not a supported image. Only JPEG, PNG, and WebP are allowed.`,
+        });
         continue;
       }
 
       if (file.size > 15 * 1024 * 1024) {
-        setError(`"${file.name}" exceeds the 15MB file size limit.`);
+        rejected.push({
+          name: file.name,
+          message: `"${file.name}" exceeds the 15MB file size limit.`,
+        });
         continue;
       }
 
@@ -80,6 +105,7 @@ export default function AssetPhotoUploadModal({
     }
 
     setQueuedFiles((prev) => [...prev, ...newQueued]);
+    setRejectedFiles((prev) => [...prev, ...rejected]);
   };
 
   const handleRemoveQueued = (id: string) => {
@@ -106,16 +132,18 @@ export default function AssetPhotoUploadModal({
     handleFilesSelected(e.dataTransfer.files);
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const uploadQueuedFiles = async () => {
     if (queuedFiles.length === 0) {
       setError("Please select at least one photo to upload.");
+      setCanRetry(false);
       return;
     }
 
     setUploading(true);
     setError(null);
+    setCanRetry(false);
 
+    const uploadedIds: string[] = [];
     try {
       for (let i = 0; i < queuedFiles.length; i++) {
         const item = queuedFiles[i];
@@ -130,17 +158,26 @@ export default function AssetPhotoUploadModal({
         if (res.error) {
           throw new Error(res.error);
         }
+        uploadedIds.push(item.id);
+        URL.revokeObjectURL(item.previewUrl);
       }
 
-      // Cleanup object URLs
-      queuedFiles.forEach((f) => URL.revokeObjectURL(f.previewUrl));
-
+      setQueuedFiles([]);
       onSuccess();
     } catch (err: any) {
+      if (uploadedIds.length > 0) {
+        setQueuedFiles((prev) => prev.filter((item) => !uploadedIds.includes(item.id)));
+      }
       setError(err.message || "An error occurred during upload.");
+      setCanRetry(true);
     } finally {
       setUploading(false);
     }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await uploadQueuedFiles();
   };
 
   return (
@@ -173,7 +210,40 @@ export default function AssetPhotoUploadModal({
           {error && (
             <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg text-xs text-rose-700 flex items-start gap-2">
               <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-              <span>{error}</span>
+              <div className="flex-1">
+                <span>{error}</span>
+                {canRetry && (
+                  <button
+                    type="button"
+                    onClick={uploadQueuedFiles}
+                    disabled={uploading}
+                    className="mt-2 px-2.5 py-1 bg-white border border-rose-300 text-rose-700 font-semibold rounded-md hover:bg-rose-100 disabled:opacity-50"
+                  >
+                    Retry upload
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+          {rejectedFiles.length > 0 && (
+            <div className="space-y-1.5" role="alert">
+              {rejectedFiles.map((item) => (
+                <div
+                  key={`${item.name}-${item.message}`}
+                  className="p-2.5 bg-amber-50 border border-amber-200 rounded-lg text-[11px] text-amber-800 flex items-start gap-2"
+                >
+                  <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
+                  <span className="truncate" title={item.message}>{item.message}</span>
+                  <button
+                    type="button"
+                    onClick={() => setRejectedFiles((prev) => prev.filter((rejected) => rejected.name !== item.name))}
+                    className="ml-auto text-amber-700 hover:text-amber-900"
+                    title={`Dismiss ${item.name}`}
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ))}
             </div>
           )}
 

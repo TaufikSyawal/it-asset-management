@@ -202,7 +202,7 @@ export async function getAssets(filters: AssetFilters): Promise<AssetsQueryResul
         `,
           { count: "exact" }
         )
-        .eq("is_archived", false);
+        .eq("is_archived", filters.status === "ARCHIVED");
 
       if (filters.companyId && filters.companyId !== "ALL") {
         query = query.eq("company_id", filters.companyId);
@@ -221,7 +221,7 @@ export async function getAssets(filters: AssetFilters): Promise<AssetsQueryResul
       }
       if (filters.search && filters.search.trim()) {
         const s = `%${filters.search.trim()}%`;
-        query = query.or(`asset_name.ilike.${s},asset_tag.ilike.${s},model.ilike.${s},serial_number.ilike.${s}`);
+        query = query.or(`asset_name.ilike.${s},asset_tag.ilike.${s},model.ilike.${s},cpu.ilike.${s},ram.ilike.${s},serial_number.ilike.${s},laptop_code.ilike.${s},location.ilike.${s},username.ilike.${s},assignedEmployee.name.ilike.${s}`);
       }
 
       query = query.order("created_at", { ascending: false }).range(from, to);
@@ -234,7 +234,7 @@ export async function getAssets(filters: AssetFilters): Promise<AssetsQueryResul
         let fallbackQuery = supabase
           .from("assets_view")
           .select("*, company:companies (id, code, name)", { count: "exact" })
-          .eq("is_archived", false);
+          .eq("is_archived", filters.status === "ARCHIVED");
 
         if (filters.companyId && filters.companyId !== "ALL") {
           fallbackQuery = fallbackQuery.eq("company_id", filters.companyId);
@@ -253,7 +253,7 @@ export async function getAssets(filters: AssetFilters): Promise<AssetsQueryResul
         }
         if (filters.search && filters.search.trim()) {
           const s = `%${filters.search.trim()}%`;
-          fallbackQuery = fallbackQuery.or(`asset_name.ilike.${s},asset_tag.ilike.${s},model.ilike.${s},serial_number.ilike.${s}`);
+          fallbackQuery = fallbackQuery.or(`asset_name.ilike.${s},asset_tag.ilike.${s},model.ilike.${s},cpu.ilike.${s},ram.ilike.${s},serial_number.ilike.${s},laptop_code.ilike.${s},location.ilike.${s},username.ilike.${s},assignedEmployee.name.ilike.${s}`);
         }
 
         fallbackQuery = fallbackQuery.order("created_at", { ascending: false }).range(from, to);
