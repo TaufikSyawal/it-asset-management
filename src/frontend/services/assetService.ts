@@ -207,7 +207,7 @@ export async function getAssets(filters: AssetFilters): Promise<AssetsQueryResul
           `
           *,
           company:companies (id, code, name),
-          assignedEmployee:employees (id, employee_id, name, department)
+          assignedEmployee:employees (id, employee_id, name, email, department)
         `,
           { count: "exact" }
         )
@@ -433,9 +433,9 @@ export async function getAssetById(id: string): Promise<AssetDTO | null> {
         .select(`
           *,
           company:companies (id, code, name),
-          assignedEmployee:employees (id, employee_id, name, department),
+          assignedEmployee:employees (id, employee_id, name, email, department),
           photos:asset_photos (*),
-          assignments:asset_assignments (*, employee:employees(id, employee_id, name, department)),
+          assignments:asset_assignments (*, employee:employees(id, employee_id, name, email, department)),
           historyLogs:asset_histories (*)
         `)
         .eq("id", id)
@@ -716,7 +716,7 @@ export async function getAllAssetsForScope(companyId?: string): Promise<AssetDTO
         `
           *,
           company:companies (id, code, name),
-          assignedEmployee:employees (id, employee_id, name, department)
+          assignedEmployee:employees (id, employee_id, name, email, department)
         `,
         companyId
       );

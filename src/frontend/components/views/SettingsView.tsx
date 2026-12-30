@@ -55,7 +55,7 @@ export default function SettingsView({
   employees = [],
   currentUser = null,
 }: SettingsViewProps) {
-  const [activeTab, setActiveTab] = useState<"system" | "users" | "companies">("system");
+  const [activeTab, setActiveTab] = useState<"system" | "users" | "companies">("users");
   const [healthData, setHealthData] = useState<any>(null);
   const [loading, setLoading] = useState(false);
   const [lastCheckedAt, setLastCheckedAt] = useState<Date | null>(null);
@@ -101,20 +101,6 @@ export default function SettingsView({
         <button
           type="button"
           role="tab"
-          aria-selected={activeTab === "system"}
-          onClick={() => setActiveTab("system")}
-          className={`pb-3 -mb-px border-b-2 text-[13px] transition-colors whitespace-nowrap ${
-            activeTab === "system"
-              ? "border-[#5B0017] text-[#5B0017] font-medium"
-              : "border-transparent text-[#525252] hover:text-[#171717]"
-          }`}
-        >
-          System &amp; diagnostics
-        </button>
-
-        <button
-          type="button"
-          role="tab"
           aria-selected={activeTab === "users"}
           onClick={() => setActiveTab("users")}
           className={`pb-3 -mb-px border-b-2 text-[13px] transition-colors whitespace-nowrap ${
@@ -141,6 +127,20 @@ export default function SettingsView({
           <span className="px-1.5 py-0.5 rounded bg-white border border-[#E5E5E5] font-mono tabular-nums text-xs text-[#525252]">
             {activeEntityCount}
           </span>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "system"}
+          onClick={() => setActiveTab("system")}
+          className={`pb-3 -mb-px border-b-2 text-[13px] transition-colors whitespace-nowrap ${
+            activeTab === "system"
+              ? "border-[#5B0017] text-[#5B0017] font-medium"
+              : "border-transparent text-[#525252] hover:text-[#171717]"
+          }`}
+        >
+          System &amp; diagnostics
         </button>
       </div>
 

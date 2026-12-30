@@ -558,9 +558,9 @@ export default function AppShell() {
   };
 
   return (
-    <div className="min-h-screen flex bg-[#F5F5F5] text-[#171717] font-sans antialiased">
+    <div className="min-h-screen flex bg-[#F5F5F5] text-[#171717] font-sans antialiased print:block print:min-h-0 print:h-auto print:bg-white">
       {/* Desktop Sidebar */}
-      <div className="hidden lg:flex shrink-0">
+      <div className="hidden lg:flex shrink-0 print:hidden">
         <Sidebar
           currentRole={currentRole}
           activeView={activeView}
@@ -575,7 +575,7 @@ export default function AppShell() {
 
       {/* Mobile Sidebar Overlay */}
       {mobileSidebarOpen && (
-        <div className="fixed inset-0 z-50 flex lg:hidden">
+        <div className="fixed inset-0 z-50 flex lg:hidden print:hidden">
           <div
             className="fixed inset-0 bg-black/40"
             onClick={() => setMobileSidebarOpen(false)}
@@ -599,13 +599,15 @@ export default function AppShell() {
       )}
 
       {/* Main Content Column */}
-      <div className="flex-1 flex flex-col min-w-0 overflow-y-auto h-screen">
+      <div className="flex-1 flex flex-col min-w-0 overflow-y-auto h-screen print:block print:h-auto print:overflow-visible">
         {/* Database Sync Banner */}
-        <DbStatusBanner onRefresh={() => { fetchMetadata(); fetchAssets(); }} />
+        <div className="print:hidden">
+          <DbStatusBanner onRefresh={() => { fetchMetadata(); fetchAssets(); }} />
+        </div>
 
         {/* Offline Scans Synchronizing Badge */}
         {offlineQueueCount > 0 && (
-          <div className="bg-sky-50 border-b border-sky-200 px-4 py-1.5 text-xs text-sky-800 flex items-center justify-between">
+          <div className="bg-sky-50 border-b border-sky-200 px-4 py-1.5 text-xs text-sky-800 flex items-center justify-between print:hidden">
             <span>Offline Audit Mode: <strong>{offlineQueueCount}</strong> scan(s) queued locally.</span>
             <button
               onClick={async () => {
@@ -624,22 +626,24 @@ export default function AppShell() {
         )}
 
         {/* Top Navigation */}
-        <TopNav
-          activeView={activeView}
-          companies={companies}
-          selectedCompanyId={selectedCompanyId}
-          onCompanyChange={handleCompanyChange}
-          currentRole={currentRole}
-          onRoleChange={handleRoleChange}
-          onToggleMobileSidebar={() => setMobileSidebarOpen(!mobileSidebarOpen)}
-          authenticatedUser={authenticatedUser}
-          onSignOut={handleSignOut}
-          onNavigateToProfile={() => handleViewChange("profile")}
-        />
+        <div className="print:hidden">
+          <TopNav
+            activeView={activeView}
+            companies={companies}
+            selectedCompanyId={selectedCompanyId}
+            onCompanyChange={handleCompanyChange}
+            currentRole={currentRole}
+            onRoleChange={handleRoleChange}
+            onToggleMobileSidebar={() => setMobileSidebarOpen(!mobileSidebarOpen)}
+            authenticatedUser={authenticatedUser}
+            onSignOut={handleSignOut}
+            onNavigateToProfile={() => handleViewChange("profile")}
+          />
+        </div>
 
         {/* Page Content View Router with Strict Authorization Verification */}
         <main
-          className={`flex-1 w-full mx-auto px-4 py-5 xl:px-6 ${
+          className={`flex-1 w-full mx-auto px-4 py-5 xl:px-6 print:p-0 print:m-0 print:max-w-none ${
             [
               "inventory",
               "employees",
@@ -884,6 +888,7 @@ export default function AppShell() {
                   subView="dashboard"
                   currentUser={authenticatedUser}
                   assets={scopedAssets}
+                  employees={employees}
                   onViewAssetDetails={handleViewDetails}
                   onNavigateToTab={setActiveView}
                 />
@@ -894,6 +899,7 @@ export default function AppShell() {
                   subView="assets"
                   currentUser={authenticatedUser}
                   assets={scopedAssets}
+                  employees={employees}
                   onViewAssetDetails={handleViewDetails}
                   onNavigateToTab={setActiveView}
                 />
@@ -904,6 +910,7 @@ export default function AppShell() {
                   subView="history"
                   currentUser={authenticatedUser}
                   assets={scopedAssets}
+                  employees={employees}
                   onViewAssetDetails={handleViewDetails}
                   onNavigateToTab={setActiveView}
                 />

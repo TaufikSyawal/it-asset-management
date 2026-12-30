@@ -90,3 +90,121 @@ body {
 ::-webkit-scrollbar-thumb:hover {
   background: #a6a09b;
 }
+
+/* Fluid multi-page print rules (honors any paper size & orientation chosen in print dialog) */
+@media print {
+  @page {
+    margin: 12mm;
+  }
+
+  html,
+  body {
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    color: #171717 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .report-print-doc,
+  .report-print-doc * {
+    box-sizing: border-box;
+  }
+
+  .report-print-doc {
+    width: 100%;
+    max-width: 100%;
+    padding-right: 2px;
+    color: #171717;
+    background: #ffffff;
+  }
+
+  .report-print-doc table,
+  .report-print-table {
+    width: 100%;
+    max-width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+  }
+
+  .report-print-table th,
+  .report-print-table td {
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    white-space: normal !important;
+    vertical-align: top;
+  }
+
+  .report-print-doc thead {
+    display: table-header-group;
+  }
+
+  .report-print-doc tfoot {
+    display: table-row-group;
+  }
+
+  .report-print-doc tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .report-print-keep {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .report-print-heading {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+}
+
+@media print and (orientation: landscape) {
+  .report-print-table {
+    font-size: 10px;
+    line-height: 1.35;
+  }
+
+  .report-print-table th,
+  .report-print-table td {
+    padding: 4px 6px;
+  }
+}
+
+@media print and (orientation: portrait) {
+  .report-print-table {
+    font-size: 9px;
+    line-height: 1.3;
+  }
+
+  .report-print-table th,
+  .report-print-table td {
+    padding: 3.5px 4px;
+  }
+}
+
+@media print and (max-width: 580px) {
+  .report-print-table {
+    font-size: 7.25px;
+    line-height: 1.25;
+  }
+
+  .report-print-table th,
+  .report-print-table td {
+    padding: 2.5px 2.5px;
+  }
+
+  .report-print-kpi-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  }
+
+  .report-print-finance-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  }
+
+  .report-print-finance-grid dd {
+    font-size: 11px !important;
+  }
+}

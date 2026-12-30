@@ -1,9 +1,9 @@
 "use client";
 
-import React from "react";
+import React, { useState, useEffect } from "react";
 import * as XLSX from "xlsx";
 import { UserRole, CompanyDTO, AssetDTO } from "@/shared/types";
-import { ROLE_PERMISSIONS } from "@/shared/permissions";
+import { ROLE_PERMISSIONS, ROLE_METADATA } from "@/shared/permissions";
 import { Printer, Download } from "lucide-react";
 import { EntityBadge, getEntityColor } from "@/frontend/components/ui/EntityBadge";
 import { getCategoryColor } from "@/frontend/components/charts/ChartPrimitives";
@@ -25,6 +25,19 @@ export default function ReportsView({
   selectedCompanyName,
 }: ReportsViewProps) {
   const permissions = ROLE_PERMISSIONS[currentRole];
+  const [printedAt, setPrintedAt] = useState("");
+
+  useEffect(() => {
+    setPrintedAt(
+      new Date().toLocaleString("id-ID", {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      })
+    );
+  }, []);
 
   const formatCurrency = (val?: number | null) => {
     if (val === undefined || val === null) return "—";
@@ -36,7 +49,16 @@ export default function ReportsView({
   };
 
   const handlePrint = () => {
-    window.print();
+    setPrintedAt(
+      new Date().toLocaleString("id-ID", {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      })
+    );
+    setTimeout(() => window.print(), 50);
   };
 
   // Export full report to Excel (.xlsx)
@@ -172,7 +194,8 @@ export default function ReportsView({
   const columnCount = permissions.canViewFinancials ? 8 : 6;
 
   return (
-    <div className="flex flex-col gap-5">
+    <>
+    <div className="flex flex-col gap-5 print:hidden">
       {/* Top Action Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <span className="text-[13px] text-[#525252]">
@@ -545,5 +568,394 @@ export default function ReportsView({
         </section>
       </div>
     </div>
+
+    {/* Dedicated Data-Only Multi-Page Print / PDF Document */}
+    <article className="hidden print:block report-print-doc">
+      {/* Document Header */}
+      <header className="report-print-keep border-b-2 border-[#5B0017] pb-3 mb-4 flex items-end justify-between gap-4">
+        <div>
+          <h1 className="text-lg font-semibold text-[#171717] tracking-[-0.015em]">
+            IT Asset Inventory &amp; Valuation Report
+          </h1>
+          <p className="text-xs text-[#525252] mt-0.5">
+            Scope: <strong className="font-semibold text-[#171717]">{selectedCompanyName}</strong>
+          </p>
+        </div>
+        <div className="text-right text-[11px] text-[#525252] font-mono font-num tabular-nums">
+          <p>Generated: {printedAt || "—"}</p>
+          <p className="font-sans">
+            Role: <strong className="font-medium text-[#171717]">{ROLE_METADATA[currentRole]?.label || currentRole}</strong>
+          </p>
+        </div>
+      </header>
+
+      {/* Executive Summary KPI Strip */}
+      <section className="report-print-keep mb-4">
+        <h2 className="report-print-heading text-xs font-semibold text-[#171717] mb-1.5">
+          Executive summary
+        </h2>
+        <dl className="report-print-kpi-grid grid grid-cols-6 border-t border-l border-[#D4D4D4]">
+          <div className="px-2.5 py-2 border-r border-b border-[#D4D4D4]">
+            <dt className="text-[10px] text-[#525252]">Total hardware</dt>
+            <dd className="text-sm font-semibold font-mono font-num tabular-nums text-[#171717] mt-0.5">
+              {stats?.total || 0}
+            </dd>
+          </div>
+          <div className="px-2.5 py-2 border-r border-b border-[#D4D4D4]">
+            <dt className="text-[10px] text-[#525252]">In use</dt>
+            <dd className="text-sm font-semibold font-mono font-num tabular-nums text-[#171717] mt-0.5">
+              {stats?.inUse || 0}
+            </dd>
+          </div>
+          <div className="px-2.5 py-2 border-r border-b border-[#D4D4D4]">
+            <dt className="text-[10px] text-[#525252]">Available</dt>
+            <dd className="text-sm font-semibold font-mono font-num tabular-nums text-[#171717] mt-0.5">
+              {stats?.available || 0}
+            </dd>
+          </div>
+          <div className="px-2.5 py-2 border-r border-b border-[#D4D4D4]">
+            <dt className="text-[10px] text-[#525252]">Maintenance</dt>
+            <dd className="text-sm font-semibold font-mono font-num tabular-nums text-[#171717] mt-0.5">
+              {stats?.maintenance || 0}
+            </dd>
+          </div>
+          <div className="px-2.5 py-2 border-r border-b border-[#D4D4D4]">
+            <dt className="text-[10px] text-[#525252]">Utilization</dt>
+            <dd className="text-sm font-semibold font-mono font-num tabular-nums text-[#171717] mt-0.5">
+              {stats?.utilizationRate || 0}%
+            </dd>
+          </div>
+          <div className="px-2.5 py-2 border-r border-b border-[#D4D4D4]">
+            <dt className="text-[10px] text-[#525252]">Attention</dt>
+            <dd className="text-sm font-semibold font-mono font-num tabular-nums text-[#171717] mt-0.5">
+              {stats?.requiringAttention || 0}
+            </dd>
+          </div>
+        </dl>
+      </section>
+
+      {/* Section 1: Financial Valuation (if permitted) */}
+      {permissions.canViewFinancials && (
+        <section className="report-print-keep mb-4">
+          <h2 className="report-print-heading text-xs font-semibold text-[#171717] mb-1.5">
+            Capital expenditure &amp; net book value
+          </h2>
+          <dl className="report-print-finance-grid grid grid-cols-3 border-t border-l border-[#D4D4D4]">
+            <div className="px-3 py-2 border-r border-b border-[#D4D4D4]">
+              <dt className="text-[10px] text-[#525252]">Total acquisition cost (CapEx)</dt>
+              <dd className="text-sm font-semibold font-mono font-num tabular-nums text-[#171717] mt-0.5">
+                {formatCurrency(stats?.totalPurchaseCost)}
+              </dd>
+            </div>
+            <div className="px-3 py-2 border-r border-b border-[#D4D4D4]">
+              <dt className="text-[10px] text-[#525252]">Current net book value</dt>
+              <dd className="text-sm font-semibold font-mono font-num tabular-nums text-[#097350] mt-0.5">
+                {formatCurrency(stats?.totalNetBookValue)}
+              </dd>
+            </div>
+            <div className="px-3 py-2 border-r border-b border-[#D4D4D4]">
+              <dt className="text-[10px] text-[#525252]">
+                Accumulated depreciation ({retainedPct}% retained)
+              </dt>
+              <dd className="text-sm font-semibold font-mono font-num tabular-nums text-[#525252] mt-0.5">
+                {stats?.totalPurchaseCost !== null && stats?.totalPurchaseCost !== undefined
+                  ? formatCurrency(accumulatedDepr)
+                  : "—"}
+              </dd>
+            </div>
+          </dl>
+        </section>
+      )}
+
+      {/* Section 2: Allocation by Entity */}
+      <section className="report-print-keep mb-4">
+        <h2 className="report-print-heading text-xs font-semibold text-[#171717] mb-1.5">
+          Allocation by entity
+        </h2>
+        <table className="report-print-table border border-[#D4D4D4]">
+          <colgroup>
+            {permissions.canViewFinancials ? (
+              <>
+                <col style={{ width: "13%" }} />
+                <col style={{ width: "8%" }} />
+                <col style={{ width: "8%" }} />
+                <col style={{ width: "9%" }} />
+                <col style={{ width: "8%" }} />
+                <col style={{ width: "22%" }} />
+                <col style={{ width: "22%" }} />
+                <col style={{ width: "10%" }} />
+              </>
+            ) : (
+              <>
+                <col style={{ width: "26%" }} />
+                <col style={{ width: "15%" }} />
+                <col style={{ width: "15%" }} />
+                <col style={{ width: "15%" }} />
+                <col style={{ width: "15%" }} />
+                <col style={{ width: "14%" }} />
+              </>
+            )}
+          </colgroup>
+          <thead>
+            <tr className="bg-[#F5F5F5] border-b border-[#D4D4D4]">
+              <th className="text-left font-semibold text-[#171717]">Entity</th>
+              <th className="text-right font-semibold text-[#171717]">Total</th>
+              <th className="text-right font-semibold text-[#171717]">In use</th>
+              <th className="text-right font-semibold text-[#171717]">Available</th>
+              <th className="text-right font-semibold text-[#171717]">Maint.</th>
+              {permissions.canViewFinancials && (
+                <>
+                  <th className="text-right font-semibold text-[#171717]">CapEx</th>
+                  <th className="text-right font-semibold text-[#171717]">Net book value</th>
+                </>
+              )}
+              <th className="text-right font-semibold text-[#171717]">Share %</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[#E5E5E5]">
+            {entityRows.map((row: (typeof entityRows)[number]) => (
+              <tr key={row.code}>
+                <td className="font-semibold text-[#171717]">{row.code}</td>
+                <td className="text-right font-mono font-num tabular-nums font-semibold">{row.count}</td>
+                <td className="text-right font-mono font-num tabular-nums text-[#525252]">{row.inUse}</td>
+                <td className="text-right font-mono font-num tabular-nums text-[#525252]">{row.available}</td>
+                <td className="text-right font-mono font-num tabular-nums text-[#525252]">{row.maintenance}</td>
+                {permissions.canViewFinancials && (
+                  <>
+                    <td className="text-right font-mono font-num tabular-nums">{formatCurrency(row.capex)}</td>
+                    <td className="text-right font-mono font-num tabular-nums text-[#097350]">{formatCurrency(row.nbv)}</td>
+                  </>
+                )}
+                <td className="text-right font-mono font-num tabular-nums">{row.percentage}%</td>
+              </tr>
+            ))}
+          </tbody>
+          {entityRows.length > 0 && (
+            <tfoot>
+              <tr className="bg-[#F5F5F5] border-t border-[#D4D4D4] font-semibold">
+                <td>Total</td>
+                <td className="text-right font-mono font-num tabular-nums">{entityTotals.count}</td>
+                <td className="text-right font-mono font-num tabular-nums">{entityTotals.inUse}</td>
+                <td className="text-right font-mono font-num tabular-nums">{entityTotals.available}</td>
+                <td className="text-right font-mono font-num tabular-nums">{entityTotals.maintenance}</td>
+                {permissions.canViewFinancials && (
+                  <>
+                    <td className="text-right font-mono font-num tabular-nums">{formatCurrency(entityTotals.capex)}</td>
+                    <td className="text-right font-mono font-num tabular-nums text-[#097350]">{formatCurrency(entityTotals.nbv)}</td>
+                  </>
+                )}
+                <td className="text-right font-mono font-num tabular-nums">
+                  {entityTotals.count > 0 ? "100%" : "0%"}
+                </td>
+              </tr>
+            </tfoot>
+          )}
+        </table>
+      </section>
+
+      {/* Section 3: Allocation by Category */}
+      <section className="report-print-keep mb-4">
+        <h2 className="report-print-heading text-xs font-semibold text-[#171717] mb-1.5">
+          Allocation by category
+        </h2>
+        <table className="report-print-table border border-[#D4D4D4]">
+          <colgroup>
+            {permissions.canViewFinancials ? (
+              <>
+                <col style={{ width: "13%" }} />
+                <col style={{ width: "8%" }} />
+                <col style={{ width: "8%" }} />
+                <col style={{ width: "9%" }} />
+                <col style={{ width: "8%" }} />
+                <col style={{ width: "22%" }} />
+                <col style={{ width: "22%" }} />
+                <col style={{ width: "10%" }} />
+              </>
+            ) : (
+              <>
+                <col style={{ width: "26%" }} />
+                <col style={{ width: "15%" }} />
+                <col style={{ width: "15%" }} />
+                <col style={{ width: "15%" }} />
+                <col style={{ width: "15%" }} />
+                <col style={{ width: "14%" }} />
+              </>
+            )}
+          </colgroup>
+          <thead>
+            <tr className="bg-[#F5F5F5] border-b border-[#D4D4D4]">
+              <th className="text-left font-semibold text-[#171717]">Category</th>
+              <th className="text-right font-semibold text-[#171717]">Units</th>
+              <th className="text-right font-semibold text-[#171717]">In use</th>
+              <th className="text-right font-semibold text-[#171717]">Available</th>
+              <th className="text-right font-semibold text-[#171717]">Maint.</th>
+              {permissions.canViewFinancials && (
+                <>
+                  <th className="text-right font-semibold text-[#171717]">CapEx</th>
+                  <th className="text-right font-semibold text-[#171717]">Net book value</th>
+                </>
+              )}
+              <th className="text-right font-semibold text-[#171717]">Share %</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[#E5E5E5]">
+            {categoryRows.map((row: (typeof categoryRows)[number]) => (
+              <tr key={row.category}>
+                <td className="capitalize text-[#171717]">
+                  {row.category.toLowerCase().replace(/_/g, " ")}
+                </td>
+                <td className="text-right font-mono font-num tabular-nums font-semibold">{row.count}</td>
+                <td className="text-right font-mono font-num tabular-nums text-[#525252]">{row.inUse}</td>
+                <td className="text-right font-mono font-num tabular-nums text-[#525252]">{row.available}</td>
+                <td className="text-right font-mono font-num tabular-nums text-[#525252]">{row.maintenance}</td>
+                {permissions.canViewFinancials && (
+                  <>
+                    <td className="text-right font-mono font-num tabular-nums">{formatCurrency(row.capex)}</td>
+                    <td className="text-right font-mono font-num tabular-nums text-[#097350]">{formatCurrency(row.nbv)}</td>
+                  </>
+                )}
+                <td className="text-right font-mono font-num tabular-nums">{row.percentage}%</td>
+              </tr>
+            ))}
+          </tbody>
+          {categoryRows.length > 0 && (
+            <tfoot>
+              <tr className="bg-[#F5F5F5] border-t border-[#D4D4D4] font-semibold">
+                <td>Total</td>
+                <td className="text-right font-mono font-num tabular-nums">{categoryTotals.count}</td>
+                <td className="text-right font-mono font-num tabular-nums">{categoryTotals.inUse}</td>
+                <td className="text-right font-mono font-num tabular-nums">{categoryTotals.available}</td>
+                <td className="text-right font-mono font-num tabular-nums">{categoryTotals.maintenance}</td>
+                {permissions.canViewFinancials && (
+                  <>
+                    <td className="text-right font-mono font-num tabular-nums">{formatCurrency(categoryTotals.capex)}</td>
+                    <td className="text-right font-mono font-num tabular-nums text-[#097350]">{formatCurrency(categoryTotals.nbv)}</td>
+                  </>
+                )}
+                <td className="text-right font-mono font-num tabular-nums">
+                  {categoryTotals.count > 0 ? "100%" : "0%"}
+                </td>
+              </tr>
+            </tfoot>
+          )}
+        </table>
+      </section>
+
+      {/* Section 4: Detailed Asset Inventory Register (flows naturally across Page 2, 3, 4... with repeating headers) */}
+      {permissions.canViewAssets && assets.length > 0 && (
+        <section className="mt-5">
+          <h2 className="report-print-heading text-xs font-semibold text-[#171717] mb-1.5">
+            Asset inventory register ({assets.length} records)
+          </h2>
+          <table className="report-print-table border border-[#D4D4D4]">
+            <colgroup>
+              {permissions.canViewFinancials ? (
+                <>
+                  <col style={{ width: "4%" }} />
+                  <col style={{ width: "11%" }} />
+                  <col style={{ width: "16%" }} />
+                  <col style={{ width: "6%" }} />
+                  <col style={{ width: "9%" }} />
+                  <col style={{ width: "11%" }} />
+                  <col style={{ width: "10%" }} />
+                  <col style={{ width: "13%" }} />
+                  <col style={{ width: "10%" }} />
+                  <col style={{ width: "10%" }} />
+                </>
+              ) : (
+                <>
+                  <col style={{ width: "5%" }} />
+                  <col style={{ width: "13%" }} />
+                  <col style={{ width: "20%" }} />
+                  <col style={{ width: "7%" }} />
+                  <col style={{ width: "11%" }} />
+                  <col style={{ width: "14%" }} />
+                  <col style={{ width: "13%" }} />
+                  <col style={{ width: "17%" }} />
+                </>
+              )}
+            </colgroup>
+            <thead>
+              <tr className="bg-[#F5F5F5] border-b border-[#D4D4D4]">
+                <th className="text-right font-semibold text-[#171717]">#</th>
+                <th className="text-left font-semibold text-[#171717]">Asset tag</th>
+                <th className="text-left font-semibold text-[#171717]">Device &amp; model</th>
+                <th className="text-left font-semibold text-[#171717]">Entity</th>
+                <th className="text-left font-semibold text-[#171717]">Category</th>
+                <th className="text-left font-semibold text-[#171717]">Serial no.</th>
+                <th className="text-left font-semibold text-[#171717]">Status / cond.</th>
+                <th className="text-left font-semibold text-[#171717]">Custodian / location</th>
+                {permissions.canViewFinancials && (
+                  <>
+                    <th className="text-right font-semibold text-[#171717]">CapEx</th>
+                    <th className="text-right font-semibold text-[#171717]">Net book value</th>
+                  </>
+                )}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#E5E5E5]">
+              {assets.map((a, idx) => (
+                <tr key={a.id}>
+                  <td className="text-right font-mono font-num tabular-nums text-[#737373]">
+                    {idx + 1}
+                  </td>
+                  <td className="font-mono font-num tabular-nums font-semibold text-[#171717]">
+                    {a.assetTag}
+                  </td>
+                  <td className="break-words">
+                    <div className="font-medium text-[#171717]">{a.assetName}</div>
+                    {a.model && <div className="text-[#525252]">{a.model}</div>}
+                  </td>
+                  <td className="font-medium text-[#171717]">
+                    {a.company?.code || "—"}
+                  </td>
+                  <td className="capitalize text-[#525252]">
+                    {a.category.toLowerCase().replace(/_/g, " ")}
+                  </td>
+                  <td className="font-mono font-num tabular-nums text-[#525252] break-all">
+                    {a.serialNumber || "—"}
+                  </td>
+                  <td>
+                    <div className="font-medium text-[#171717] capitalize">
+                      {a.status.toLowerCase().replace(/_/g, " ")}
+                    </div>
+                    <div className="text-[#525252] capitalize">
+                      {a.physicalCondition.toLowerCase()}
+                    </div>
+                  </td>
+                  <td className="break-words">
+                    <div className="text-[#171717]">
+                      {a.assignedEmployee?.name || "Unassigned"}
+                    </div>
+                    <div className="text-[#525252]">{a.location || "—"}</div>
+                  </td>
+                  {permissions.canViewFinancials && (
+                    <>
+                      <td className="text-right font-mono font-num tabular-nums">
+                        {formatCurrency(a.purchaseCost)}
+                      </td>
+                      <td className="text-right font-mono font-num tabular-nums text-[#097350]">
+                        {formatCurrency(a.netBookValue)}
+                      </td>
+                    </>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
+
+      {/* Document Footer */}
+      <footer className="report-print-keep mt-5 pt-2 border-t border-[#D4D4D4] flex items-center justify-between text-[10px] text-[#737373]">
+        <span>
+          {permissions.canViewAssets
+            ? `${assets.length} asset record(s) included · Scope: ${selectedCompanyName}`
+            : `Summary scope: ${selectedCompanyName}`}
+        </span>
+        <span>End of report · Enterprise IT Asset Management</span>
+      </footer>
+    </article>
+    </>
   );
 }
