@@ -85,6 +85,15 @@ export interface CompanyDTO {
   };
 }
 
+export interface AssignedAssetSummary {
+  id: string;
+  assetTag: string;
+  assetName: string;
+  category?: string;
+  status?: string;
+  companyId?: string;
+}
+
 export interface EmployeeDTO {
   id: string;
   employeeId: string;
@@ -98,6 +107,7 @@ export interface EmployeeDTO {
     code: string;
     name: string;
   };
+  assignedAssets?: AssignedAssetSummary[];
 }
 
 export type PhotoCategory =

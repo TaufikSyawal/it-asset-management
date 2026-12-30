@@ -109,6 +109,14 @@ export async function PUT(
           updateData[field] = body[field];
         }
       }
+
+      if (body.status !== undefined) {
+        const shouldBeArchived = body.status === "ARCHIVED";
+        if (shouldBeArchived !== currentAsset.isArchived) {
+          changes.isArchived = { from: currentAsset.isArchived, to: shouldBeArchived };
+          updateData.isArchived = shouldBeArchived;
+        }
+      }
     }
 
     // Financial fields (Restricted to FINANCE and SUPER_ADMIN)
@@ -124,19 +132,44 @@ export async function PUT(
 
       for (const field of allowedFinanceFields) {
         if (body[field] !== undefined) {
-          const value = field === "purchaseDate"
-            ? (body[field] ? new Date(body[field]) : null)
-            : (body[field] !== null ? Number(body[field]) : null);
-          if (field === "purchaseDate" && value instanceof Date && Number.isNaN(value.getTime())) {
-            return NextResponse.json({ error: "Invalid purchase date." }, { status: 400 });
-          }
-          const currentValue = (currentAsset as any)[field];
-          const changed = field === "purchaseDate"
-            ? (value instanceof Date ? value.toISOString().slice(0, 10) : null) !== (currentValue?.toISOString?.().slice(0, 10) ?? null)
-            : value !== null ? value !== Number(currentValue) : currentValue !== null;
-          if (changed) {
-            changes[field] = { from: currentValue, to: value };
-            updateData[field] = value;
+          if (field === "purchaseDate") {
+            const value = body[field] ? new Date(body[field]) : null;
+            if (value instanceof Date && Number.isNaN(value.getTime())) {
+              return NextResponse.json({ error: "Invalid purchase date." }, { status: 400 });
+            }
+            const currentValue = currentAsset.purchaseDate;
+            const changed =
+              (value instanceof Date ? value.toISOString().slice(0, 10) : null) !==
+              (currentValue?.toISOString?.().slice(0, 10) ?? null);
+            if (changed) {
+              changes[field] = { from: currentValue, to: value };
+              updateData[field] = value;
+            }
+          } else if (field === "depreciationMethod") {
+            const validMethods = ["STRAIGHT_LINE", "REDUCING_BALANCE", "NONE"];
+            if (body[field] === null || body[field] === "") {
+              continue;
+            }
+            if (typeof body[field] !== "string" || !validMethods.includes(body[field])) {
+              return NextResponse.json({ error: "Invalid depreciation method." }, { status: 400 });
+            }
+            if (body[field] !== currentAsset.depreciationMethod) {
+              changes[field] = { from: currentAsset.depreciationMethod, to: body[field] };
+              updateData[field] = body[field];
+            }
+          } else {
+            const value =
+              body[field] !== null && body[field] !== "" ? Number(body[field]) : null;
+            if (value !== null && Number.isNaN(value)) {
+              return NextResponse.json({ error: `Invalid ${field}.` }, { status: 400 });
+            }
+            const currentValue = (currentAsset as any)[field];
+            const currentNum =
+              currentValue !== null && currentValue !== undefined ? Number(currentValue) : null;
+            if (value !== currentNum) {
+              changes[field] = { from: currentValue, to: value };
+              updateData[field] = value;
+            }
           }
         }
       }
