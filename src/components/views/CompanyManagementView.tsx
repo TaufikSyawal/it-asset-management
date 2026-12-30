@@ -231,16 +231,34 @@ export default function CompanyManagementView({
                     <td className="py-3.5 px-4 font-semibold text-slate-800">{c.name}</td>
                     <td className="py-3.5 px-4 text-slate-500 max-w-xs truncate">{c.description || "-"}</td>
                     <td className="py-3.5 px-4 text-center">
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-bold text-[11px]">
-                        <Layers className="w-3 h-3 text-slate-400" />
-                        {c._count?.assets || 0}
-                      </span>
+                      {typeof c._count?.assets === "number" ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-bold text-[11px]">
+                          <Layers className="w-3 h-3 text-slate-400" />
+                          {c._count.assets}
+                        </span>
+                      ) : (
+                        <span
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 font-semibold text-[11px]"
+                          title="Asset count could not be loaded"
+                        >
+                          Unavailable
+                        </span>
+                      )}
                     </td>
                     <td className="py-3.5 px-4 text-center">
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-bold text-[11px]">
-                        <Users className="w-3 h-3 text-slate-400" />
-                        {c._count?.employees || 0}
-                      </span>
+                      {typeof c._count?.employees === "number" ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-bold text-[11px]">
+                          <Users className="w-3 h-3 text-slate-400" />
+                          {c._count.employees}
+                        </span>
+                      ) : (
+                        <span
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 font-semibold text-[11px]"
+                          title="Employee count could not be loaded"
+                        >
+                          Unavailable
+                        </span>
+                      )}
                     </td>
                     <td className="py-3.5 px-4 text-center">
                       <span

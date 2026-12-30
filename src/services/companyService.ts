@@ -21,26 +21,34 @@ export async function getCompanies(includeInactive: boolean = false): Promise<Co
       }
 
       // Fetch asset count per company to display badge in TopNav
-      const { data: assetCounts } = await supabase
+      const { data: assetCounts, error: assetCountError } = await supabase
         .from("assets_view")
         .select("company_id")
         .eq("is_archived", false);
 
+      if (assetCountError) {
+        console.error("Error fetching asset counts from Supabase:", assetCountError);
+      }
+
       const countMap: Record<string, number> = {};
-      if (assetCounts) {
+      if (!assetCountError && assetCounts) {
         for (const item of assetCounts) {
           countMap[item.company_id] = (countMap[item.company_id] || 0) + 1;
         }
       }
 
       // Fetch employee count per company
-      const { data: empCounts } = await supabase
+      const { data: empCounts, error: empCountError } = await supabase
         .from("employees")
         .select("company_id")
         .eq("status", "ACTIVE");
 
+      if (empCountError) {
+        console.error("Error fetching employee counts from Supabase:", empCountError);
+      }
+
       const empCountMap: Record<string, number> = {};
-      if (empCounts) {
+      if (!empCountError && empCounts) {
         for (const item of empCounts) {
           empCountMap[item.company_id] = (empCountMap[item.company_id] || 0) + 1;
         }
@@ -54,8 +62,8 @@ export async function getCompanies(includeInactive: boolean = false): Promise<Co
         isActive: c.is_active !== false,
         is_active: c.is_active !== false,
         _count: {
-          assets: countMap[c.id] || 0,
-          employees: empCountMap[c.id] || 0,
+          assets: assetCountError ? null : countMap[c.id] || 0,
+          employees: empCountError ? null : empCountMap[c.id] || 0,
         },
       }));
     } catch (err) {
@@ -75,7 +83,10 @@ export async function getCompanies(includeInactive: boolean = false): Promise<Co
         description: c.description,
         isActive: c.isActive !== false && c.is_active !== false,
         is_active: c.isActive !== false && c.is_active !== false,
-        _count: c._count || { assets: 0, employees: 0 },
+        _count: {
+          assets: typeof c._count?.assets === "number" ? c._count.assets : null,
+          employees: typeof c._count?.employees === "number" ? c._count.employees : null,
+        },
       }));
     }
   } catch (err) {

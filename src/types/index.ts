@@ -80,8 +80,8 @@ export interface CompanyDTO {
   isActive?: boolean;
   is_active?: boolean;
   _count?: {
-    assets: number;
-    employees: number;
+    assets: number | null;
+    employees: number | null;
   };
 }
 
