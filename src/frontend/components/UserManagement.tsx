@@ -9,6 +9,8 @@ import {
   EmployeeDTO,
   UserSession,
 } from "@/shared/types";
+import { ROLE_METADATA } from "@/shared/permissions";
+import { sortByEntityOrder } from "@/shared/format";
 import {
   getUsers,
   updateUserProfile,
@@ -18,25 +20,20 @@ import {
 } from "@/frontend/services/userManagementService";
 import {
   Users,
-  Shield,
-  ShieldCheck,
-  Building2,
   UserCheck,
   UserX,
   History,
   KeyRound,
-  Edit2,
   Plus,
   RefreshCw,
   Search,
   CheckCircle2,
   AlertCircle,
   X,
-  XCircle,
-  Clock,
 } from "lucide-react";
 import { Select } from "@/frontend/components/ui/Select";
 import { EntityBadge } from "@/frontend/components/ui/EntityBadge";
+import { Icon } from "@/frontend/components/ui/Icon";
 import ConfirmActionModal from "@/frontend/components/ui/ConfirmActionModal";
 import { useToast } from "@/frontend/components/ui/ToastProvider";
 import UserEditModal from "@/frontend/components/users/UserEditModal";
@@ -61,13 +58,13 @@ const ROLES: UserRole[] = [
   "EMPLOYEE",
 ];
 
-const ROLE_COLORS: Record<UserRole, { bg: string; text: string; border: string }> = {
-  SUPER_ADMIN: { bg: "bg-purple-50", text: "text-purple-700", border: "border-purple-200" },
-  MANAGEMENT: { bg: "bg-blue-50", text: "text-blue-700", border: "border-blue-200" },
-  IT_ADMIN: { bg: "bg-amber-50", text: "text-amber-700", border: "border-amber-200" },
-  FINANCE: { bg: "bg-emerald-50", text: "text-emerald-700", border: "border-emerald-200" },
-  AUDITOR: { bg: "bg-cyan-50", text: "text-cyan-700", border: "border-cyan-200" },
-  EMPLOYEE: { bg: "bg-slate-100", text: "text-slate-700", border: "border-slate-200" },
+const ROLE_BADGE_STYLES: Record<UserRole, string> = {
+  SUPER_ADMIN: "bg-[#F5E9EC] text-[#5B0017]",
+  MANAGEMENT: "bg-[#EEF2FC] text-[#3C61BE]",
+  IT_ADMIN: "bg-[#FEF3C7] text-[#92400E]",
+  FINANCE: "bg-[#EBF9F4] text-[#097350]",
+  AUDITOR: "bg-[#F5F5F5] text-[#525252] border border-[#E5E5E5]",
+  EMPLOYEE: "bg-[#F5F5F5] text-[#525252]",
 };
 
 export default function UserManagement({
@@ -78,22 +75,12 @@ export default function UserManagement({
   onRefreshMetadata,
   onReturnToLanding,
 }: UserManagementProps) {
-  // Enforce Super Admin authorization check before rendering or fetching
-  if (currentUser?.role !== "SUPER_ADMIN") {
-    return (
-      <AccessDeniedView
-        requestedModule="User Management & RBAC Governance"
-        currentRole={currentUser?.role || "EMPLOYEE"}
-        onReturnToLanding={onReturnToLanding || (() => {})}
-      />
-    );
-  }
-
   const toast = useToast();
+  const isApprovalMode = initialTab === "PENDING";
+
   const [users, setUsers] = useState<UserProfileDTO[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [actionSuccess, setActionSuccess] = useState<string | null>(null);
   const [pendingConfirm, setPendingConfirm] = useState<{
     kind: "approve" | "reject" | "reset_password" | "toggle_active";
     user: UserProfileDTO;
@@ -103,7 +90,9 @@ export default function UserManagement({
   // Filters
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState("ALL");
-  const [statusFilter, setStatusFilter] = useState(initialTab === "PENDING" ? "PENDING" : "ALL");
+  const [statusFilter, setStatusFilter] = useState<string>(
+    isApprovalMode ? "PENDING" : "ALL"
+  );
 
   // Modals
   const [isInviteModalOpen, setIsInviteModalOpen] = useState(false);
@@ -129,28 +118,55 @@ export default function UserManagement({
   };
 
   useEffect(() => {
-    fetchUserDirectory();
-  }, []);
+    if (currentUser?.role === "SUPER_ADMIN") {
+      fetchUserDirectory();
+    }
+  }, [currentUser?.role]);
 
-  const clearNotifications = () => {
-    setTimeout(() => {
-      setActionSuccess(null);
-      setError(null);
-    }, 4000);
-  };
+  useEffect(() => {
+    setStatusFilter(isApprovalMode ? "PENDING" : "ALL");
+  }, [isApprovalMode]);
 
-  // Pending approval counter
+  // Enforce Super Admin authorization check before rendering
+  if (currentUser?.role !== "SUPER_ADMIN") {
+    return (
+      <AccessDeniedView
+        requestedModule="User Management & RBAC Governance"
+        currentRole={currentUser?.role || "EMPLOYEE"}
+        onReturnToLanding={onReturnToLanding || (() => {})}
+      />
+    );
+  }
+
   const pendingCount = users.filter((u) => u.approvalStatus === "PENDING").length;
+  const approvedCount = users.filter((u) => u.approvalStatus === "APPROVED").length;
+  const rejectedCount = users.filter((u) => u.approvalStatus === "REJECTED").length;
+  const activeUsersCount = users.filter(
+    (u) => u.isActive && u.approvalStatus === "APPROVED"
+  ).length;
+  const activeSuperAdminCount = users.filter(
+    (u) => u.role === "SUPER_ADMIN" && u.isActive
+  ).length;
 
-  // Filtered directory
   const filteredUsers = users.filter((u) => {
-    if (roleFilter !== "ALL" && u.role !== roleFilter) return false;
+    if (!isApprovalMode && roleFilter !== "ALL" && u.role !== roleFilter) return false;
     if (statusFilter === "PENDING" && u.approvalStatus !== "PENDING") return false;
-    if (statusFilter === "ACTIVE" && (!u.isActive || u.approvalStatus === "PENDING" || u.approvalStatus === "REJECTED")) return false;
-    if (statusFilter === "DEACTIVATED" && (u.isActive || u.approvalStatus === "PENDING" || u.approvalStatus === "REJECTED")) return false;
+    if (statusFilter === "APPROVED" && u.approvalStatus !== "APPROVED") return false;
+    if (
+      statusFilter === "ACTIVE" &&
+      (!u.isActive || u.approvalStatus === "PENDING" || u.approvalStatus === "REJECTED")
+    ) {
+      return false;
+    }
+    if (
+      statusFilter === "DEACTIVATED" &&
+      (u.isActive || u.approvalStatus === "PENDING" || u.approvalStatus === "REJECTED")
+    ) {
+      return false;
+    }
     if (statusFilter === "REJECTED" && u.approvalStatus !== "REJECTED") return false;
-    if (!search) return true;
-    const q = search.toLowerCase();
+    if (!search.trim()) return true;
+    const q = search.trim().toLowerCase();
     return (
       u.name.toLowerCase().includes(q) ||
       u.email.toLowerCase().includes(q) ||
@@ -158,43 +174,35 @@ export default function UserManagement({
     );
   });
 
-  const activeSuperAdminCount = users.filter((u) => u.role === "SUPER_ADMIN" && u.isActive).length;
-
-  // Handle Edit User
   const handleOpenEdit = (user: UserProfileDTO) => {
     setEditingUser(user);
     setIsEditModalOpen(true);
   };
 
   const handleUserEdited = async (message: string) => {
-    setActionSuccess(message);
+    toast.success("User updated", message);
     await fetchUserDirectory();
     if (onRefreshMetadata) onRefreshMetadata();
-    clearNotifications();
   };
 
   const handleUserInvited = async (message: string) => {
-    setActionSuccess(message);
+    toast.success("Invitation sent", message);
     await fetchUserDirectory();
-    clearNotifications();
+    if (onRefreshMetadata) onRefreshMetadata();
   };
 
-  // Quick Approve Registration
   const handleQuickApprove = (user: UserProfileDTO) => {
     setPendingConfirm({ kind: "approve", user });
   };
 
-  // Quick Reject Registration
   const handleQuickReject = (user: UserProfileDTO) => {
     setPendingConfirm({ kind: "reject", user });
   };
 
-  // Handle Password Reset
   const handleResetPassword = (user: UserProfileDTO) => {
     setPendingConfirm({ kind: "reset_password", user });
   };
 
-  // Handle Toggle Active/Deactivated
   const handleToggleActive = (user: UserProfileDTO) => {
     const isDeactivating = user.isActive;
     if (isDeactivating && user.role === "SUPER_ADMIN" && activeSuperAdminCount <= 1) {
@@ -225,31 +233,21 @@ export default function UserManagement({
           currentUser?.id
         );
         if (!res.success) throw new Error(res.error || "Failed to approve user.");
-        const msg = `Registration for ${user.email} approved successfully.`;
-        setActionSuccess(msg);
         toast.success("Registration approved", `${user.email} now has access.`);
         await fetchUserDirectory();
         if (onRefreshMetadata) onRefreshMetadata();
-        clearNotifications();
       } else if (kind === "reject") {
         const res = await rejectUser(user.id, currentUser?.id);
         if (!res.success) throw new Error(res.error || "Failed to reject user.");
-        const msg = `Registration for ${user.email} has been rejected.`;
-        setActionSuccess(msg);
         toast.info("Registration rejected", `${user.email} has been blocked from access.`);
         await fetchUserDirectory();
         if (onRefreshMetadata) onRefreshMetadata();
-        clearNotifications();
       } else if (kind === "reset_password") {
         const res = await resetUserPassword(user.email);
         if (!res.success) {
           throw new Error(res.error || "Failed to initiate reset.");
         }
-        const msg =
-          res.message || `Password recovery email dispatched directly to ${user.email}.`;
-        setActionSuccess(msg);
         toast.info("Password recovery sent", `Reset instructions dispatched to ${user.email}.`);
-        clearNotifications();
       } else if (kind === "toggle_active") {
         const isDeactivating = user.isActive;
         const actionText = isDeactivating ? "deactivate" : "activate";
@@ -261,14 +259,11 @@ export default function UserManagement({
         if (!res.success) {
           throw new Error(res.error || `Failed to ${actionText} user.`);
         }
-        const msg = `User account ${user.email} ${isDeactivating ? "deactivated" : "activated"}.`;
-        setActionSuccess(msg);
         toast.success(
           isDeactivating ? "Account deactivated" : "Account activated",
           user.email
         );
         await fetchUserDirectory();
-        clearNotifications();
       }
       setPendingConfirm(null);
     } catch (err: any) {
@@ -284,366 +279,80 @@ export default function UserManagement({
     }
   };
 
-  // Handle View Role History
   const handleOpenHistory = (user: UserProfileDTO) => {
     setHistoryUser(user);
     setIsHistoryModalOpen(true);
   };
 
-  return (
-    <div className="space-y-6">
-      {/* Top Banner & Notifications */}
-      {actionSuccess && (
-        <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-lg text-xs flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-            <span>{actionSuccess}</span>
-          </div>
-          <button onClick={() => setActionSuccess(null)} className="text-emerald-500 hover:text-emerald-700">
-            <X className="w-3.5 h-3.5" />
-          </button>
+  const formatDate = (dateStr?: string) => {
+    if (!dateStr) return "—";
+    return new Date(dateStr).toLocaleDateString("en-GB", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+    });
+  };
+
+  const renderStatusCell = (user: UserProfileDTO) => {
+    if (user.approvalStatus === "PENDING") {
+      return (
+        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[#FEF3C7] text-[#92400E] text-xs font-medium">
+          <span className="w-1.5 h-1.5 rounded-full bg-[#B45309] shrink-0" />
+          Pending
+        </span>
+      );
+    }
+    if (user.approvalStatus === "REJECTED") {
+      return (
+        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[#FFEDEB] text-[#930012] text-xs font-medium">
+          <span className="w-1.5 h-1.5 rounded-full bg-[#E51227] shrink-0" />
+          Rejected
+        </span>
+      );
+    }
+    if (user.isActive) {
+      return (
+        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#171717]">
+          <span className="w-1.5 h-1.5 rounded-full bg-[#1BB17D] shrink-0" />
+          Active
+        </span>
+      );
+    }
+    return (
+      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#E51227]">
+        <span className="w-1.5 h-1.5 rounded-full bg-[#E51227] shrink-0" />
+        Deactivated
+      </span>
+    );
+  };
+
+  const renderScopeCell = (user: UserProfileDTO) => {
+    if (user.allCompanies) {
+      return (
+        <span className="inline-flex items-center px-2 py-0.5 rounded bg-[#EBF9F4] text-[#097350] text-xs font-medium">
+          All entities (RCI, GMD, GMC, TEL)
+        </span>
+      );
+    }
+    if (user.allowedCompanies && user.allowedCompanies.length > 0) {
+      const ordered = sortByEntityOrder(user.allowedCompanies, (code) => code);
+      return (
+        <div className="flex flex-wrap gap-1">
+          {ordered.map((c) => (
+            <EntityBadge key={c} code={c} size="xs" showDot />
+          ))}
         </div>
-      )}
+      );
+    }
+    return (
+      <span className="text-xs text-[#737373]">
+        {user.approvalStatus === "PENDING" ? "Unassigned (pending scope)" : "Unassigned"}
+      </span>
+    );
+  };
 
-      {error && (
-        <div className="p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-lg text-xs flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
-            <span>{error}</span>
-          </div>
-          <button onClick={() => setError(null)} className="text-rose-500 hover:text-rose-700">
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      )}
-
-      {/* Pending Registrations Attention Banner */}
-      {pendingCount > 0 && statusFilter !== "PENDING" && (
-        <div className="p-3.5 bg-amber-50 border border-amber-200 text-amber-900 rounded-lg text-xs flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <Clock className="w-4 h-4 text-amber-600 shrink-0" />
-            <div>
-              <span className="font-semibold text-[#171717]">
-                {pendingCount} Registration{pendingCount > 1 ? "s" : ""} Awaiting Review:
-              </span>
-              <span className="text-[#525252] ml-1">
-                New accounts cannot view company data or assets until approved and assigned company scopes.
-              </span>
-            </div>
-          </div>
-          <button
-            onClick={() => setStatusFilter("PENDING")}
-            className="px-3 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-md text-xs font-semibold shrink-0 transition-colors cursor-pointer"
-          >
-            Review ({pendingCount})
-          </button>
-        </div>
-      )}
-
-      {/* Directory Header Card */}
-      <div className="bg-white p-6 rounded-lg border border-[#E5E5E5] space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 bg-purple-50 text-purple-600 rounded-xl border border-purple-100">
-              <Shield className="w-6 h-6" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h3 className="font-bold text-sm text-slate-900">
-                  Enterprise User Directory & Access Governance
-                </h3>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-100 text-purple-800 border border-purple-200">
-                  {users.length} Registered
-                </span>
-              </div>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Centralized role assignment, multi-company access scopes, and security policy enforcement
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              onClick={fetchUserDirectory}
-              disabled={loading}
-              className="p-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-50"
-              title="Refresh directory from database"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
-            </button>
-
-            <button
-              onClick={() => setIsInviteModalOpen(true)}
-              className="px-3.5 py-2 bg-[#5B0017] hover:bg-[#881237] text-white rounded-md text-xs font-semibold flex items-center gap-1.5 transition-colors shrink-0"
-            >
-              <Plus className="w-4 h-4 stroke-[2.5]" />
-              <span>Invite New User</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Filter Controls */}
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Search */}
-            <div className="relative w-56 sm:w-72">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search name, email, or role..."
-                className="w-full pl-8 pr-3 py-1.5 bg-[#F5F5F5] border border-[#E5E5E5] rounded-md text-xs placeholder:text-[#737373] focus:bg-white focus:border-[#5B0017] focus:ring-1 focus:ring-[#5B0017]/20 focus:outline-none"
-              />
-            </div>
-
-            {/* Role Filter */}
-            <Select
-              size="compact"
-              value={roleFilter}
-              onValueChange={setRoleFilter}
-              aria-label="Filter by role"
-              className="min-w-[140px]"
-              options={[
-                { value: "ALL", label: `All Roles (${users.length})` },
-                ...ROLES.map((r) => ({
-                  value: r,
-                  label: `${r} (${users.filter((u) => u.role === r).length})`,
-                })),
-              ]}
-            />
-
-            {/* Status Filter */}
-            <Select
-              size="compact"
-              value={statusFilter}
-              onValueChange={setStatusFilter}
-              aria-label="Filter by approval status"
-              className="min-w-[155px]"
-              options={[
-                { value: "ALL", label: `All Statuses (${users.length})` },
-                ...(pendingCount > 0
-                  ? [{ value: "PENDING", label: `Pending Approval (${pendingCount})` }]
-                  : []),
-                { value: "ACTIVE", label: "Active Only" },
-                { value: "DEACTIVATED", label: "Deactivated Only" },
-                { value: "REJECTED", label: "Rejected Only" },
-              ]}
-            />
-          </div>
-
-          <div className="text-xs text-slate-400">
-            Showing <strong className="text-slate-700">{filteredUsers.length}</strong> of {users.length} accounts
-          </div>
-        </div>
-
-        {/* User Directory Table */}
-        <div className="overflow-x-auto border border-slate-200 rounded-xl">
-          <table className="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold uppercase tracking-wider text-[11px]">
-                <th className="py-3 px-4">User</th>
-                <th className="py-3 px-3">Role</th>
-                <th className="py-3 px-3">Authorized Scope</th>
-                <th className="py-3 px-3">Status</th>
-                <th className="py-3 px-3">Linked Employee</th>
-                <th className="py-3 px-4 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {loading ? (
-                <tr>
-                  <td colSpan={6} className="py-12 text-center text-slate-400">
-                    <div className="inline-block animate-spin rounded-full h-6 w-6 border-2 border-brand-500 border-t-transparent" />
-                    <p className="mt-2 text-xs">Loading user profiles...</p>
-                  </td>
-                </tr>
-              ) : filteredUsers.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="py-12 text-center text-slate-400">
-                    <Users className="w-8 h-8 mx-auto text-slate-300 stroke-1" />
-                    <p className="mt-2 text-sm font-semibold text-slate-700">No users match your filters</p>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Adjust your search query or clear role filters.
-                    </p>
-                  </td>
-                </tr>
-              ) : (
-                filteredUsers.map((user) => {
-                  const roleStyle = ROLE_COLORS[user.role] || ROLE_COLORS.EMPLOYEE;
-                  const isCurrent = currentUser?.id === user.id;
-
-                  return (
-                    <tr
-                      key={user.id}
-                      className={`hover:bg-slate-50/80 transition-colors ${
-                        !user.isActive ? "bg-slate-50/60 opacity-75" : ""
-                      }`}
-                    >
-                      {/* Name & Email */}
-                      <td className="py-3 px-4">
-                        <div className="flex items-center gap-2.5">
-                          <div className="w-8 h-8 rounded-full bg-slate-100 border border-slate-200 flex items-center justify-center font-bold text-xs text-slate-700 shrink-0">
-                            {user.name ? user.name.slice(0, 2).toUpperCase() : user.email.slice(0, 2).toUpperCase()}
-                          </div>
-                          <div>
-                            <div className="flex items-center gap-1.5">
-                              <span className="font-bold text-slate-900">{user.name}</span>
-                              {isCurrent && (
-                                <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-brand-50 text-[#5B0017] border border-brand-200">
-                                  You
-                                </span>
-                              )}
-                            </div>
-                            <span className="text-[11px] text-slate-500 block font-mono">
-                              {user.email}
-                            </span>
-                          </div>
-                        </div>
-                      </td>
-
-                      {/* Role Badge */}
-                      <td className="py-3 px-3">
-                        <span
-                          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${roleStyle.bg} ${roleStyle.text} ${roleStyle.border}`}
-                        >
-                          <ShieldCheck className="w-3 h-3" />
-                          <span>{user.role}</span>
-                        </span>
-                      </td>
-
-                      {/* Company Scope */}
-                      <td className="py-3 px-3">
-                        {user.allCompanies ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                            <Building2 className="w-3 h-3 text-emerald-600" />
-                            <span>All Entities (GMD, GMC, TEL, RCI)</span>
-                          </span>
-                        ) : user.allowedCompanies && user.allowedCompanies.length > 0 ? (
-                          <div className="flex flex-wrap gap-1">
-                            {user.allowedCompanies.map((c) => (
-                              <EntityBadge key={c} code={c} size="xs" />
-                            ))}
-                          </div>
-                        ) : (
-                          <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">
-                            Zero Trust (No Entities Granted)
-                          </span>
-                        )}
-                      </td>
-
-                      {/* Status */}
-                      <td className="py-3 px-3">
-                        {user.approvalStatus === "PENDING" ? (
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
-                            <Clock className="w-3 h-3 text-amber-600 shrink-0" />
-                            <span>Pending</span>
-                          </span>
-                        ) : user.approvalStatus === "REJECTED" ? (
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-50 text-rose-800 border border-rose-200">
-                            <XCircle className="w-3 h-3 text-rose-600 shrink-0" />
-                            <span>Rejected</span>
-                          </span>
-                        ) : user.isActive ? (
-                          <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-600">
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                            <span>Active</span>
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 text-[11px] font-bold text-rose-600">
-                            <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
-                            <span>Deactivated</span>
-                          </span>
-                        )}
-                      </td>
-
-                      {/* Linked Employee */}
-                      <td className="py-3 px-3 text-slate-600">
-                        {user.employee ? (
-                          <div>
-                            <span className="font-semibold block">{user.employee.name}</span>
-                            <span className="text-[10px] text-slate-400 font-mono">
-                              {user.employee.employeeId} {user.employee.department ? `• ${user.employee.department}` : ""}
-                            </span>
-                          </div>
-                        ) : (
-                          <span className="text-slate-400 italic">Unlinked</span>
-                        )}
-                      </td>
-
-                      {/* Actions */}
-                      <td className="py-3 px-4 text-right">
-                        <div className="flex items-center justify-end gap-1">
-                          {user.approvalStatus === "PENDING" && (
-                            <>
-                              <button
-                                onClick={() => handleQuickApprove(user)}
-                                className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-md text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer"
-                                title="Approve registration (grant access)"
-                              >
-                                <UserCheck className="w-3 h-3" />
-                                <span>Approve</span>
-                              </button>
-                              <button
-                                onClick={() => handleQuickReject(user)}
-                                className="px-2 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer"
-                                title="Reject registration"
-                              >
-                                <UserX className="w-3 h-3 text-rose-600" />
-                                <span>Reject</span>
-                              </button>
-                            </>
-                          )}
-
-                          <button
-                            onClick={() => handleOpenEdit(user)}
-                            className="p-1.5 text-slate-500 hover:text-brand-600 hover:bg-brand-50 rounded-lg transition-colors cursor-pointer"
-                            title="Edit role, company scopes, and approval status"
-                          >
-                            <Edit2 className="w-3.5 h-3.5" />
-                          </button>
-
-                          <button
-                            onClick={() => handleResetPassword(user)}
-                            className="p-1.5 text-slate-500 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-colors cursor-pointer"
-                            title="Generate password reset link"
-                          >
-                            <KeyRound className="w-3.5 h-3.5" />
-                          </button>
-
-                          <button
-                            onClick={() => handleOpenHistory(user)}
-                            className="p-1.5 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors cursor-pointer"
-                            title="View role and permission change history"
-                          >
-                            <History className="w-3.5 h-3.5" />
-                          </button>
-
-                          {user.approvalStatus !== "PENDING" && (
-                            <button
-                              onClick={() => handleToggleActive(user)}
-                              disabled={user.role === "SUPER_ADMIN" && activeSuperAdminCount <= 1 && user.isActive}
-                              className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
-                                user.isActive
-                                  ? "text-slate-400 hover:text-rose-600 hover:bg-rose-50"
-                                  : "text-emerald-600 hover:bg-emerald-50"
-                              } disabled:opacity-30 disabled:cursor-not-allowed`}
-                              title={user.isActive ? "Deactivate account" : "Activate account"}
-                            >
-                              {user.isActive ? <UserX className="w-3.5 h-3.5" /> : <UserCheck className="w-3.5 h-3.5" />}
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
+  const renderModals = () => (
+    <>
       <UserEditModal
         isOpen={isEditModalOpen}
         user={editingUser}
@@ -753,12 +462,612 @@ export default function UserManagement({
                 ? "Employee"
                 : pendingConfirm.kind === "reject"
                   ? "Pending"
-                  : (pendingConfirm.user.role || "EMPLOYEE").replace(/_/g, " ")}
+                  : ROLE_METADATA[pendingConfirm.user.role]?.label || pendingConfirm.user.role}
             </span>
           </div>
         </ConfirmActionModal>
       )}
+    </>
+  );
+
+  // =========================================================================
+  // MODE B: ACCOUNT APPROVAL QUEUE
+  // =========================================================================
+  if (isApprovalMode) {
+    const approvalTabs = [
+      { id: "PENDING", label: `Pending (${pendingCount})` },
+      { id: "APPROVED", label: `Approved (${approvedCount})` },
+      { id: "REJECTED", label: `Rejected (${rejectedCount})` },
+      { id: "ALL", label: `All (${users.length})` },
+    ];
+
+    return (
+      <div className="flex flex-col gap-5">
+        {/* 1. Unified 3-Tile Approval Summary Strip */}
+        <dl className="bg-white rounded-lg border border-[#E5E5E5] grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-[#F0F0F0] overflow-hidden">
+          <div className="p-5 flex flex-col gap-1.5">
+            <dt className="text-sm font-semibold text-[#171717]">Pending review</dt>
+            <dd className="text-[28px] leading-[34px] font-semibold font-mono tabular-nums text-[#B45309]">
+              {pendingCount}
+            </dd>
+          </div>
+          <div className="p-5 flex flex-col gap-1.5">
+            <dt className="text-sm font-semibold text-[#171717]">Approved accounts</dt>
+            <dd className="text-[28px] leading-[34px] font-semibold font-mono tabular-nums text-[#097350]">
+              {approvedCount}
+            </dd>
+          </div>
+          <div className="p-5 flex flex-col gap-1.5">
+            <dt className="text-sm font-semibold text-[#171717]">Rejected accounts</dt>
+            <dd className="text-[28px] leading-[34px] font-semibold font-mono tabular-nums text-[#E51227]">
+              {rejectedCount}
+            </dd>
+          </div>
+        </dl>
+
+        {error && (
+          <div
+            role="alert"
+            className="bg-[#FFEDEB] border border-[#E51227]/30 rounded-md p-3 text-xs text-[#930012] flex items-center justify-between gap-2"
+          >
+            <div className="flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 text-[#E51227] shrink-0" />
+              <span>{error}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setError(null)}
+              aria-label="Dismiss error"
+              className="text-[#930012] hover:text-[#171717]"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* 2. Full-Width Registration Approval Queue Card */}
+        <section className="bg-white rounded-lg border border-[#E5E5E5] overflow-hidden">
+          <div className="px-4 py-3 border-b border-[#E5E5E5] flex flex-wrap items-center justify-between gap-3">
+            {/* Segmented Filter Tabs */}
+            <div
+              className="inline-flex items-center p-0.5 rounded-lg bg-[#F5F5F5] border border-[#E5E5E5] gap-0.5 overflow-x-auto max-w-full"
+              role="tablist"
+              aria-label="Filter approval requests"
+            >
+              {approvalTabs.map((tab) => {
+                const active = statusFilter === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setStatusFilter(tab.id)}
+                    className={`h-7 px-3 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
+                      active
+                        ? "bg-white text-[#5B0017] border border-[#E5E5E5]"
+                        : "text-[#525252] border border-transparent hover:text-[#171717]"
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center gap-2">
+              <div className="relative w-64">
+                <Search className="w-4 h-4 text-[#737373] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search applicant name or email..."
+                  aria-label="Search applicant name or email"
+                  className="w-full h-8 pl-9 pr-3 bg-white border border-[#E5E5E5] rounded-md text-[13px] text-[#171717] placeholder:text-[#737373] focus:outline-none focus:border-[#881237] focus:ring-2 focus:ring-[#5B0017]/15 transition-colors"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={fetchUserDirectory}
+                disabled={loading}
+                aria-label="Refresh approval queue"
+                title="Refresh approval queue"
+                className="inline-flex items-center justify-center w-8 h-8 rounded-md bg-white border border-[#E5E5E5] text-[#525252] hover:bg-[#F5F5F5] hover:text-[#171717] transition-colors disabled:opacity-50"
+              >
+                <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
+              </button>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="bg-[#F5F5F5] border-b border-[#E5E5E5]">
+                  <th className="py-2.5 px-4 text-xs font-medium text-[#525252] whitespace-nowrap">
+                    Applicant
+                  </th>
+                  <th className="py-2.5 px-4 text-xs font-medium text-[#525252] whitespace-nowrap">
+                    Requested role
+                  </th>
+                  <th className="py-2.5 px-4 text-xs font-medium text-[#525252] whitespace-nowrap">
+                    Initial scope
+                  </th>
+                  <th className="py-2.5 px-4 text-xs font-medium text-[#525252] whitespace-nowrap">
+                    Submitted
+                  </th>
+                  <th className="py-2.5 px-4 text-xs font-medium text-[#525252] whitespace-nowrap">
+                    Status
+                  </th>
+                  <th className="py-2.5 px-4 text-xs font-medium text-[#525252] text-right whitespace-nowrap">
+                    Decision
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#F0F0F0]">
+                {loading ? (
+                  <tr>
+                    <td colSpan={6} className="py-12 px-4 text-center text-xs text-[#737373]">
+                      Loading registration queue...
+                    </td>
+                  </tr>
+                ) : filteredUsers.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="py-12 px-4 text-center">
+                      <CheckCircle2 className="w-8 h-8 mx-auto text-[#097350] stroke-1 mb-2" />
+                      <p className="text-sm font-semibold text-[#171717]">
+                        {statusFilter === "PENDING"
+                          ? "All caught up"
+                          : "No accounts match your filter"}
+                      </p>
+                      <p className="text-xs text-[#525252] mt-0.5">
+                        {statusFilter === "PENDING"
+                          ? "There are no pending registration requests waiting for review."
+                          : "Try adjusting your search query or switching status tabs."}
+                      </p>
+                    </td>
+                  </tr>
+                ) : (
+                  filteredUsers.map((user) => {
+                    const roleLabel = ROLE_METADATA[user.role]?.label || user.role;
+                    const roleStyle = ROLE_BADGE_STYLES[user.role] || ROLE_BADGE_STYLES.EMPLOYEE;
+                    const initials = (user.name || user.email).slice(0, 2).toUpperCase();
+
+                    return (
+                      <tr key={user.id} className="hover:bg-[#F5F5F5]/60 transition-colors">
+                        <td className="py-3.5 px-4">
+                          <div className="flex items-center gap-2.5">
+                            <div className="w-8 h-8 rounded-full bg-[#F5F5F5] border border-[#E5E5E5] flex items-center justify-center font-semibold text-xs text-[#171717] shrink-0">
+                              {initials}
+                            </div>
+                            <div className="min-w-0">
+                              <p className="text-[13px] font-semibold text-[#171717] truncate">
+                                {user.name}
+                              </p>
+                              <p className="text-xs font-mono tabular-nums text-[#525252] truncate">
+                                {user.email}
+                              </p>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-4 whitespace-nowrap">
+                          <span
+                            className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${roleStyle}`}
+                          >
+                            {roleLabel}
+                          </span>
+                        </td>
+                        <td className="py-3.5 px-4 whitespace-nowrap">
+                          {renderScopeCell(user)}
+                        </td>
+                        <td className="py-3.5 px-4 text-xs font-mono tabular-nums text-[#525252] whitespace-nowrap">
+                          {formatDate(user.createdAt)}
+                        </td>
+                        <td className="py-3.5 px-4 whitespace-nowrap">
+                          {renderStatusCell(user)}
+                        </td>
+                        <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                          {user.approvalStatus === "PENDING" ? (
+                            <div className="inline-flex items-center justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={() => handleQuickApprove(user)}
+                                className="inline-flex items-center justify-center h-8 px-3 rounded-md bg-[#097350] hover:bg-[#075c40] text-white text-xs font-medium transition-colors"
+                              >
+                                Approve
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleQuickReject(user)}
+                                className="inline-flex items-center justify-center h-8 px-3 rounded-md bg-white border border-[#E51227]/40 text-[#E51227] hover:bg-[#FFEDEB] text-xs font-medium transition-colors"
+                              >
+                                Reject
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEdit(user)}
+                              aria-label={`Edit ${user.name}`}
+                              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-md bg-white border border-[#E5E5E5] hover:bg-[#F5F5F5] text-xs font-medium text-[#171717] transition-colors"
+                            >
+                              <Icon name="pencil" size="xs" decorative />
+                              <span>Edit</span>
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="px-4 py-3 bg-[#FAFAFA] border-t border-[#F0F0F0]">
+            <p className="text-xs text-[#525252]">
+              Approved accounts start with the Employee role and zero entity scope until permissions are assigned in User Management.
+            </p>
+          </div>
+        </section>
+
+        {renderModals()}
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // MODE A: ENTERPRISE USER MANAGEMENT
+  // =========================================================================
+  return (
+    <div className="flex flex-col gap-5">
+      {/* 1. Unified 4-Tile KPI Strip */}
+      <dl className="bg-white rounded-lg border border-[#E5E5E5] grid grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[#F0F0F0] overflow-hidden">
+        <div className="p-5 flex flex-col gap-1.5">
+          <dt className="text-sm font-semibold text-[#171717]">Registered accounts</dt>
+          <dd className="text-[28px] leading-[34px] font-semibold font-mono tabular-nums text-[#171717]">
+            {users.length}
+          </dd>
+        </div>
+        <div className="p-5 flex flex-col gap-1.5">
+          <dt className="text-sm font-semibold text-[#171717]">Active users</dt>
+          <dd className="text-[28px] leading-[34px] font-semibold font-mono tabular-nums text-[#097350]">
+            {activeUsersCount}
+          </dd>
+        </div>
+        <div className="p-5 flex flex-col gap-1.5">
+          <dt className="text-sm font-semibold text-[#171717]">Pending approval</dt>
+          <dd className="text-[28px] leading-[34px] font-semibold font-mono tabular-nums text-[#B45309]">
+            {pendingCount}
+          </dd>
+        </div>
+        <div className="p-5 flex flex-col gap-1.5">
+          <dt className="text-sm font-semibold text-[#171717]">Super Admins</dt>
+          <dd className="text-[28px] leading-[34px] font-semibold font-mono tabular-nums text-[#5B0017]">
+            {activeSuperAdminCount}
+          </dd>
+        </div>
+      </dl>
+
+      {error && (
+        <div
+          role="alert"
+          className="bg-[#FFEDEB] border border-[#E51227]/30 rounded-md p-3 text-xs text-[#930012] flex items-center justify-between gap-2"
+        >
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 text-[#E51227] shrink-0" />
+            <span>{error}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setError(null)}
+            aria-label="Dismiss error"
+            className="text-[#930012] hover:text-[#171717]"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* 2. Full-Width User Directory Card */}
+      <section className="bg-white rounded-lg border border-[#E5E5E5] overflow-hidden">
+        {/* Toolbar */}
+        <div className="px-4 py-3 border-b border-[#E5E5E5] flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative w-60 sm:w-64">
+              <Search className="w-4 h-4 text-[#737373] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search name, email, or role..."
+                aria-label="Search name, email, or role"
+                className="w-full h-8 pl-9 pr-3 bg-white border border-[#E5E5E5] rounded-md text-[13px] text-[#171717] placeholder:text-[#737373] focus:outline-none focus:border-[#881237] focus:ring-2 focus:ring-[#5B0017]/15 transition-colors"
+              />
+            </div>
+
+            <Select
+              size="compact"
+              value={roleFilter}
+              onValueChange={setRoleFilter}
+              aria-label="Filter by role"
+              className="min-w-[140px]"
+              options={[
+                { value: "ALL", label: `All roles (${users.length})` },
+                ...ROLES.map((r) => ({
+                  value: r,
+                  label: `${ROLE_METADATA[r]?.label || r} (${
+                    users.filter((u) => u.role === r).length
+                  })`,
+                })),
+              ]}
+            />
+
+            <Select
+              size="compact"
+              value={statusFilter}
+              onValueChange={setStatusFilter}
+              aria-label="Filter by approval status"
+              className="min-w-[145px]"
+              options={[
+                { value: "ALL", label: `All statuses (${users.length})` },
+                ...(pendingCount > 0
+                  ? [{ value: "PENDING", label: `Pending (${pendingCount})` }]
+                  : []),
+                { value: "ACTIVE", label: "Active" },
+                { value: "DEACTIVATED", label: "Deactivated" },
+                { value: "REJECTED", label: "Rejected" },
+              ]}
+            />
+          </div>
+
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-mono tabular-nums text-[#525252] mr-1 whitespace-nowrap">
+              Showing {filteredUsers.length} of {users.length} accounts
+            </span>
+
+            <button
+              type="button"
+              onClick={fetchUserDirectory}
+              disabled={loading}
+              aria-label="Refresh user directory"
+              title="Refresh directory from database"
+              className="inline-flex items-center justify-center w-8 h-8 rounded-md bg-white border border-[#E5E5E5] text-[#525252] hover:bg-[#F5F5F5] hover:text-[#171717] transition-colors disabled:opacity-50"
+            >
+              <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsInviteModalOpen(true)}
+              className="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-md bg-[#5B0017] hover:bg-[#881237] text-white text-[13px] font-medium transition-colors whitespace-nowrap"
+            >
+              <Plus className="w-4 h-4" strokeWidth={2} />
+              <span>Invite user</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Dense Scannable Table */}
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="bg-[#F5F5F5] border-b border-[#E5E5E5]">
+                <th className="py-2.5 px-4 text-xs font-medium text-[#525252] whitespace-nowrap">
+                  User
+                </th>
+                <th className="py-2.5 px-3 text-xs font-medium text-[#525252] whitespace-nowrap">
+                  Role
+                </th>
+                <th className="py-2.5 px-3 text-xs font-medium text-[#525252] whitespace-nowrap">
+                  Authorized scope
+                </th>
+                <th className="py-2.5 px-3 text-xs font-medium text-[#525252] whitespace-nowrap">
+                  Status
+                </th>
+                <th className="py-2.5 px-3 text-xs font-medium text-[#525252] whitespace-nowrap">
+                  Linked employee
+                </th>
+                <th className="py-2.5 px-4 text-xs font-medium text-[#525252] text-right whitespace-nowrap">
+                  Actions
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#F0F0F0]">
+              {loading ? (
+                <tr>
+                  <td colSpan={6} className="py-12 px-4 text-center text-xs text-[#737373]">
+                    Loading user profiles...
+                  </td>
+                </tr>
+              ) : filteredUsers.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-12 px-4 text-center">
+                    <Users className="w-8 h-8 mx-auto text-[#737373] stroke-1 mb-2" />
+                    <p className="text-sm font-semibold text-[#171717]">
+                      No users match your filters
+                    </p>
+                    <p className="text-xs text-[#525252] mt-0.5">
+                      Adjust your search query or clear role filters.
+                    </p>
+                  </td>
+                </tr>
+              ) : (
+                filteredUsers.map((user) => {
+                  const roleLabel = ROLE_METADATA[user.role]?.label || user.role;
+                  const roleStyle = ROLE_BADGE_STYLES[user.role] || ROLE_BADGE_STYLES.EMPLOYEE;
+                  const isCurrent = currentUser?.id === user.id;
+                  const initials = (user.name || user.email).slice(0, 2).toUpperCase();
+
+                  return (
+                    <tr
+                      key={user.id}
+                      className={`hover:bg-[#F5F5F5]/60 transition-colors ${
+                        !user.isActive ? "opacity-70" : ""
+                      }`}
+                    >
+                      <td className="py-3 px-4">
+                        <div className="flex items-center gap-2.5">
+                          <div
+                            className={`w-8 h-8 rounded-full flex items-center justify-center font-semibold text-xs shrink-0 ${
+                              isCurrent
+                                ? "bg-[#F5E9EC] text-[#5B0017]"
+                                : "bg-[#F5F5F5] border border-[#E5E5E5] text-[#171717]"
+                            }`}
+                          >
+                            {initials}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-[13px] font-semibold text-[#171717] truncate">
+                                {user.name}
+                              </span>
+                              {isCurrent && (
+                                <span className="px-1.5 py-0.5 rounded bg-[#F5F5F5] border border-[#E5E5E5] text-[11px] font-medium text-[#525252]">
+                                  You
+                                </span>
+                              )}
+                            </div>
+                            <span className="text-xs font-mono tabular-nums text-[#525252] block truncate">
+                              {user.email}
+                            </span>
+                          </div>
+                        </div>
+                      </td>
+
+                      <td className="py-3 px-3 whitespace-nowrap">
+                        <span
+                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${roleStyle}`}
+                        >
+                          {roleLabel}
+                        </span>
+                      </td>
+
+                      <td className="py-3 px-3 whitespace-nowrap">
+                        {renderScopeCell(user)}
+                      </td>
+
+                      <td className="py-3 px-3 whitespace-nowrap">
+                        {renderStatusCell(user)}
+                      </td>
+
+                      <td className="py-3 px-3 text-xs text-[#525252] whitespace-nowrap">
+                        {user.employee ? (
+                          <div>
+                            <span className="font-medium text-[#171717] block">
+                              {user.employee.name}
+                            </span>
+                            <span className="text-[11px] font-mono tabular-nums text-[#737373]">
+                              {user.employee.employeeId}
+                              {user.employee.department ? ` · ${user.employee.department}` : ""}
+                            </span>
+                          </div>
+                        ) : (
+                          <span className="text-[#737373]">Unlinked</span>
+                        )}
+                      </td>
+
+                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center justify-end gap-0.5">
+                          {user.approvalStatus === "PENDING" && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => handleQuickApprove(user)}
+                                className="inline-flex items-center gap-1 h-7 px-2.5 mr-1 bg-[#097350] hover:bg-[#075c40] text-white rounded-md text-xs font-medium transition-colors"
+                                title="Approve registration"
+                              >
+                                Approve
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleQuickReject(user)}
+                                className="inline-flex items-center gap-1 h-7 px-2.5 mr-1 bg-white border border-[#E51227]/40 text-[#E51227] hover:bg-[#FFEDEB] rounded-md text-xs font-medium transition-colors"
+                                title="Reject registration"
+                              >
+                                Reject
+                              </button>
+                            </>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEdit(user)}
+                            aria-label={`Edit ${user.name}`}
+                            title="Edit role, company scopes, and approval status"
+                            className="inline-flex items-center justify-center w-7 h-7 rounded text-[#525252] hover:text-[#171717] hover:bg-[#F5F5F5] transition-colors"
+                          >
+                            <Icon name="pencil" size="xs" decorative />
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleResetPassword(user)}
+                            aria-label={`Reset password for ${user.name}`}
+                            title="Generate password reset link"
+                            className="inline-flex items-center justify-center w-7 h-7 rounded text-[#525252] hover:text-[#171717] hover:bg-[#F5F5F5] transition-colors"
+                          >
+                            <KeyRound className="w-3.5 h-3.5" />
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleOpenHistory(user)}
+                            aria-label={`View audit history for ${user.name}`}
+                            title="View role and permission change history"
+                            className="inline-flex items-center justify-center w-7 h-7 rounded text-[#525252] hover:text-[#171717] hover:bg-[#F5F5F5] transition-colors"
+                          >
+                            <History className="w-3.5 h-3.5" />
+                          </button>
+
+                          {user.approvalStatus !== "PENDING" && (
+                            <button
+                              type="button"
+                              onClick={() => handleToggleActive(user)}
+                              disabled={
+                                user.role === "SUPER_ADMIN" &&
+                                activeSuperAdminCount <= 1 &&
+                                user.isActive
+                              }
+                              aria-label={
+                                user.isActive
+                                  ? `Deactivate ${user.name}`
+                                  : `Activate ${user.name}`
+                              }
+                              title={
+                                user.role === "SUPER_ADMIN" &&
+                                activeSuperAdminCount <= 1 &&
+                                user.isActive
+                                  ? "Cannot deactivate last Super Admin"
+                                  : user.isActive
+                                    ? "Deactivate user account"
+                                    : "Activate user account"
+                              }
+                              className={`inline-flex items-center justify-center w-7 h-7 rounded transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+                                user.isActive
+                                  ? "text-[#E51227] hover:bg-[#FFEDEB]"
+                                  : "text-[#097350] hover:bg-[#EBF9F4]"
+                              }`}
+                            >
+                              {user.isActive ? (
+                                <UserX className="w-3.5 h-3.5" />
+                              ) : (
+                                <UserCheck className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {renderModals()}
     </div>
   );
 }
-

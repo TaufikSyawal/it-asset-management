@@ -638,6 +638,9 @@ export default function AppShell() {
               "audit_history",
               "maintenance",
               "reports",
+              "companies",
+              "approvals",
+              "settings",
             ].includes(activeView)
               ? "max-w-none"
               : "max-w-[1440px]"

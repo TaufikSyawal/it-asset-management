@@ -2,22 +2,23 @@
 
 import React, { useState, useEffect } from "react";
 import { UserRole, CompanyDTO, EmployeeDTO, UserSession } from "@/shared/types";
+import { ROLE_METADATA, ROLE_PERMISSIONS } from "@/shared/permissions";
+import { sortByEntityOrder } from "@/shared/format";
 import {
-  Settings,
   Database,
   ShieldCheck,
   RefreshCw,
   Terminal,
-  CheckCircle2,
   Cloud,
-  Building2,
-  Users,
+  CheckCircle2,
+  Minus,
 } from "lucide-react";
 import RoleSelector from "@/frontend/components/RoleSelector";
 import UserManagement from "@/frontend/components/UserManagement";
 import CompanyManagementView from "./CompanyManagementView";
 import { checkDatabaseHealth, isCloudDatabaseMode } from "@/frontend/services/healthService";
 import AccessDeniedView from "./AccessDeniedView";
+import { EntityBadge } from "@/frontend/components/ui/EntityBadge";
 
 interface SettingsViewProps {
   currentRole: UserRole;
@@ -28,6 +29,24 @@ interface SettingsViewProps {
   currentUser?: UserSession | null;
 }
 
+const RBAC_ROLES_ORDER: UserRole[] = [
+  "SUPER_ADMIN",
+  "MANAGEMENT",
+  "IT_ADMIN",
+  "FINANCE",
+  "AUDITOR",
+  "EMPLOYEE",
+];
+
+const RBAC_PILL_STYLE: Record<UserRole, string> = {
+  SUPER_ADMIN: "bg-[#F5E9EC] text-[#5B0017]",
+  MANAGEMENT: "bg-[#EEF2FC] text-[#3C61BE]",
+  IT_ADMIN: "bg-[#FEF3C7] text-[#92400E]",
+  FINANCE: "bg-[#EBF9F4] text-[#097350]",
+  AUDITOR: "bg-[#F5F5F5] text-[#525252] border border-[#E5E5E5]",
+  EMPLOYEE: "bg-[#F5F5F5] text-[#525252]",
+};
+
 export default function SettingsView({
   currentRole,
   onRoleChange,
@@ -36,6 +55,29 @@ export default function SettingsView({
   employees = [],
   currentUser = null,
 }: SettingsViewProps) {
+  const [activeTab, setActiveTab] = useState<"system" | "users" | "companies">("system");
+  const [healthData, setHealthData] = useState<any>(null);
+  const [loading, setLoading] = useState(false);
+  const [lastCheckedAt, setLastCheckedAt] = useState<Date | null>(null);
+  const isCloud = isCloudDatabaseMode();
+
+  const checkHealth = async () => {
+    setLoading(true);
+    try {
+      const data = await checkDatabaseHealth({ includeAssetCount: true });
+      setHealthData(data);
+      setLastCheckedAt(new Date());
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (currentRole === "SUPER_ADMIN") {
+      checkHealth();
+    }
+  }, [currentRole]);
+
   // Enforce Super Admin authorization check
   if (currentRole !== "SUPER_ADMIN") {
     return (
@@ -47,81 +89,310 @@ export default function SettingsView({
     );
   }
 
-  const [activeTab, setActiveTab] = useState<"users" | "companies" | "system">("users");
-  const [healthData, setHealthData] = useState<any>(null);
-  const [loading, setLoading] = useState(false);
-  const isCloud = isCloudDatabaseMode();
-
-  const checkHealth = async () => {
-    setLoading(true);
-    try {
-      const data = await checkDatabaseHealth({ includeAssetCount: true });
-      setHealthData(data);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    checkHealth();
-  }, []);
+  const orderedCompanies = sortByEntityOrder(companies);
+  const activeEntityCount = orderedCompanies.filter(
+    (c) => c.isActive !== false && c.is_active !== false
+  ).length;
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-150 max-w-6xl">
-      {/* Header */}
-      <div className="pb-2 border-b border-slate-200">
-        <h2 className="text-sm font-bold text-slate-800 flex items-center gap-2">
-          <Settings className="w-4 h-4 text-brand-600" />
-          <span>System & Governance Settings</span>
-        </h2>
-        <p className="text-xs text-slate-500">
-          User access administration, multi-entity tenant scopes, database connectivity, and RBAC governance
-        </p>
-      </div>
-
-      {/* Settings Navigation Tabs */}
-      <div className="flex items-center gap-1 border-b border-slate-200">
+    <div className="flex flex-col gap-5">
+      {/* 1. Clean Underline Settings Tabs */}
+      <div className="border-b border-[#E5E5E5] flex items-center gap-6 overflow-x-auto" role="tablist">
         <button
-          onClick={() => setActiveTab("users")}
-          className={`flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-t-xl transition-all border-b-2 -mb-px ${
-            activeTab === "users"
-              ? "border-brand-600 text-brand-600 bg-brand-50/50"
-              : "border-transparent text-slate-500 hover:text-slate-800 hover:bg-slate-50"
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "system"}
+          onClick={() => setActiveTab("system")}
+          className={`pb-3 -mb-px border-b-2 text-[13px] transition-colors whitespace-nowrap ${
+            activeTab === "system"
+              ? "border-[#5B0017] text-[#5B0017] font-medium"
+              : "border-transparent text-[#525252] hover:text-[#171717]"
           }`}
         >
-          <Users className="w-4 h-4" />
-          <span>User Management & Access Control</span>
+          System &amp; diagnostics
         </button>
 
         <button
-          onClick={() => setActiveTab("companies")}
-          className={`flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-t-xl transition-all border-b-2 -mb-px ${
-            activeTab === "companies"
-              ? "border-brand-600 text-brand-600 bg-brand-50/50"
-              : "border-transparent text-slate-500 hover:text-slate-800 hover:bg-slate-50"
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "users"}
+          onClick={() => setActiveTab("users")}
+          className={`pb-3 -mb-px border-b-2 text-[13px] transition-colors whitespace-nowrap ${
+            activeTab === "users"
+              ? "border-[#5B0017] text-[#5B0017] font-medium"
+              : "border-transparent text-[#525252] hover:text-[#171717]"
           }`}
         >
-          <Building2 className="w-4 h-4" />
-          <span>Company Entities</span>
-          <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-slate-100 text-slate-600 font-bold">
-            {companies.filter((c) => c.isActive !== false && c.is_active !== false).length}
+          User management &amp; access control
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "companies"}
+          onClick={() => setActiveTab("companies")}
+          className={`pb-3 -mb-px border-b-2 text-[13px] transition-colors inline-flex items-center gap-2 whitespace-nowrap ${
+            activeTab === "companies"
+              ? "border-[#5B0017] text-[#5B0017] font-medium"
+              : "border-transparent text-[#525252] hover:text-[#171717]"
+          }`}
+        >
+          <span>Company entities</span>
+          <span className="px-1.5 py-0.5 rounded bg-white border border-[#E5E5E5] font-mono tabular-nums text-xs text-[#525252]">
+            {activeEntityCount}
           </span>
         </button>
-
-        <button
-          onClick={() => setActiveTab("system")}
-          className={`flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-t-xl transition-all border-b-2 -mb-px ${
-            activeTab === "system"
-              ? "border-brand-600 text-brand-600 bg-brand-50/50"
-              : "border-transparent text-slate-500 hover:text-slate-800 hover:bg-slate-50"
-          }`}
-        >
-          <Database className="w-4 h-4" />
-          <span>System & Diagnostics</span>
-        </button>
       </div>
 
-      {/* Tab 1: User Management */}
+      {/* Tab 1: System & Diagnostics */}
+      {activeTab === "system" && (
+        <div className="flex flex-col gap-5">
+          {/* Card 1 — Database connectivity & storage */}
+          <section className="bg-white rounded-lg border border-[#E5E5E5] overflow-hidden">
+            <div className="px-5 py-4 border-b border-[#E5E5E5] flex flex-wrap items-center justify-between gap-4">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-md bg-[#EBF9F4] text-[#097350] flex items-center justify-center shrink-0">
+                  {isCloud ? (
+                    <Cloud className="w-5 h-5" strokeWidth={1.75} />
+                  ) : (
+                    <Database className="w-5 h-5" strokeWidth={1.75} />
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <h2 className="text-[15px] leading-[22px] tracking-[-0.01em] font-semibold text-[#171717]">
+                    {isCloud ? "Supabase Cloud PostgreSQL" : "PostgreSQL database connectivity"}
+                  </h2>
+                  <p className="text-[13px] text-[#525252] truncate">
+                    {isCloud
+                      ? "Managed PostgreSQL 17 · Row Level Security & private asset photo storage"
+                      : "Prisma ORM engine & live PostgreSQL schema on localhost"}
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={checkHealth}
+                disabled={loading}
+                className="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-md bg-white border border-[#E5E5E5] hover:bg-[#F5F5F5] text-xs font-medium text-[#171717] transition-colors disabled:opacity-50 shrink-0"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 text-[#525252] ${loading ? "animate-spin" : ""}`} />
+                <span>Test connection</span>
+              </button>
+            </div>
+
+            {/* Unified 3-column inner status strip */}
+            <div className="border-b border-[#F0F0F0] grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-[#F0F0F0]">
+              <div className="px-5 py-4">
+                <p className="text-xs font-medium text-[#525252]">Connection status</p>
+                {healthData?.connected ? (
+                  <p className="mt-1.5 inline-flex items-center gap-2 text-sm font-semibold text-[#097350]">
+                    <span className="w-2 h-2 rounded-full bg-[#1BB17D] shrink-0" />
+                    Active &amp; persistent
+                  </p>
+                ) : (
+                  <p className="mt-1.5 inline-flex items-center gap-2 text-sm font-semibold text-[#E51227]">
+                    <span className="w-2 h-2 rounded-full bg-[#E51227] shrink-0" />
+                    {loading ? "Checking..." : "Disconnected"}
+                  </p>
+                )}
+              </div>
+
+              <div className="px-5 py-4">
+                <p className="text-xs font-medium text-[#525252]">Backend engine</p>
+                <p className="mt-1.5 text-sm font-semibold font-mono tabular-nums text-[#171717]">
+                  {isCloud ? "Supabase PostgreSQL 17" : "PostgreSQL / Prisma"}
+                </p>
+              </div>
+
+              <div className="px-5 py-4">
+                <p className="text-xs font-medium text-[#525252]">Active entities</p>
+                <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                  {orderedCompanies.map((c) => (
+                    <EntityBadge key={c.id} code={c.code} size="xs" showDot />
+                  ))}
+                  <span className="font-mono tabular-nums text-xs text-[#525252] ml-0.5">
+                    ({activeEntityCount} active)
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Quiet bottom technical strip */}
+            {!isCloud && healthData?.databaseUrl ? (
+              <div className="px-5 py-3 bg-[#FAFAFA] flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-[#525252]">
+                <div className="flex items-center gap-2 min-w-0 overflow-x-auto">
+                  <Terminal className="w-3.5 h-3.5 text-[#737373] shrink-0" />
+                  <span className="truncate">DATABASE_URL: {healthData.databaseUrl}</span>
+                </div>
+                {lastCheckedAt && (
+                  <span className="tabular-nums text-[#737373] shrink-0">
+                    Checked {lastCheckedAt.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })}
+                  </span>
+                )}
+              </div>
+            ) : (
+              <div className="px-5 py-3 bg-[#FAFAFA] flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-mono tabular-nums text-[#525252]">
+                <span>
+                  Storage optimization{" "}
+                  <strong className="font-medium text-[#171717]">Client-side WebP (max 1920px)</strong>
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>
+                  Audit logging{" "}
+                  <strong className="font-medium text-[#171717]">Immutable append-only history</strong>
+                </span>
+                {lastCheckedAt && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span>
+                      Last checked{" "}
+                      <strong className="font-medium text-[#171717]">
+                        {lastCheckedAt.toLocaleTimeString("id-ID", {
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}
+                      </strong>
+                    </span>
+                  </>
+                )}
+              </div>
+            )}
+          </section>
+
+          {/* Card 2 — Role-based access control (RBAC) governance */}
+          <section className="bg-white rounded-lg border border-[#E5E5E5] overflow-hidden">
+            <div className="px-5 py-4 border-b border-[#E5E5E5] flex flex-wrap items-center justify-between gap-4">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-md bg-[#F5E9EC] text-[#5B0017] flex items-center justify-center shrink-0">
+                  <ShieldCheck className="w-5 h-5" strokeWidth={1.75} />
+                </div>
+                <div className="min-w-0">
+                  <h2 className="text-[15px] leading-[22px] tracking-[-0.01em] font-semibold text-[#171717]">
+                    Role-based access control
+                  </h2>
+                  <p className="text-[13px] text-[#525252] truncate">
+                    Database-level financial masking and entity scope enforcement
+                  </p>
+                </div>
+              </div>
+
+              {!isCloud && !currentUser ? (
+                <RoleSelector currentRole={currentRole} onRoleChange={onRoleChange} />
+              ) : (
+                <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-[#F5E9EC] text-[#5B0017] text-xs font-medium whitespace-nowrap shrink-0">
+                  Enforced: {ROLE_METADATA[currentRole]?.label || currentRole}
+                </span>
+              )}
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="bg-[#F5F5F5] border-b border-[#E5E5E5]">
+                    <th className="py-2.5 px-5 text-xs font-medium text-[#525252] whitespace-nowrap">
+                      Role
+                    </th>
+                    <th className="py-2.5 px-4 text-xs font-medium text-[#525252] whitespace-nowrap">
+                      Inventory access
+                    </th>
+                    <th className="py-2.5 px-4 text-xs font-medium text-[#525252] whitespace-nowrap">
+                      CapEx &amp; NBV visibility
+                    </th>
+                    <th className="py-2.5 px-4 text-xs font-medium text-[#525252] whitespace-nowrap">
+                      Audit &amp; opname
+                    </th>
+                    <th className="py-2.5 px-5 text-xs font-medium text-[#525252] whitespace-nowrap">
+                      Administration
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#F0F0F0]">
+                  {RBAC_ROLES_ORDER.map((roleKey) => {
+                    const perm = ROLE_PERMISSIONS[roleKey];
+                    const meta = ROLE_METADATA[roleKey];
+
+                    const inventoryLabel = !perm.canViewAssets
+                      ? "Own custody only"
+                      : perm.canCreateAssets || perm.canEditAssets
+                        ? roleKey === "SUPER_ADMIN"
+                          ? "All entities (Read / Write)"
+                          : "Scoped entities (Read / Write)"
+                        : "Scoped entities (Read)";
+
+                    const auditLabel = perm.canReconcileStockOpname
+                      ? "Full audit & reconcile"
+                      : perm.canManageStockOpname
+                        ? "Execute & repair"
+                        : perm.canExportAssets
+                          ? "Read-only reports"
+                          : null;
+
+                    const adminLabel = perm.canManageUsers
+                      ? "Full system admin"
+                      : null;
+
+                    return (
+                      <tr key={roleKey} className="hover:bg-[#F5F5F5]/60 transition-colors">
+                        <td className="py-2.5 px-5 whitespace-nowrap">
+                          <span
+                            className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${RBAC_PILL_STYLE[roleKey]}`}
+                          >
+                            {meta.label}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-4 text-[13px] text-[#171717] whitespace-nowrap">
+                          <span className="inline-flex items-center gap-1.5">
+                            <CheckCircle2 className="w-4 h-4 text-[#097350] shrink-0" />
+                            <span>{inventoryLabel}</span>
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-4 text-[13px] whitespace-nowrap">
+                          {perm.canViewFinancials ? (
+                            <span className="inline-flex items-center gap-1.5 text-[#171717]">
+                              <CheckCircle2 className="w-4 h-4 text-[#097350] shrink-0" />
+                              <span>
+                                {perm.canEditFinancials ? "Full financial access" : "Read-only valuation"}
+                              </span>
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 text-[#737373]">
+                              <Minus className="w-3.5 h-3.5" />
+                              <span>Masked</span>
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-4 text-[13px] whitespace-nowrap">
+                          {auditLabel ? (
+                            <span className="inline-flex items-center gap-1.5 text-[#171717]">
+                              <CheckCircle2 className="w-4 h-4 text-[#097350] shrink-0" />
+                              <span>{auditLabel}</span>
+                            </span>
+                          ) : (
+                            <span className="text-[#737373]">—</span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-5 text-[13px] whitespace-nowrap">
+                          {adminLabel ? (
+                            <span className="inline-flex items-center gap-1.5 text-[#171717]">
+                              <CheckCircle2 className="w-4 h-4 text-[#097350] shrink-0" />
+                              <span>{adminLabel}</span>
+                            </span>
+                          ) : (
+                            <span className="text-[#737373]">—</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* Tab 2: User Management */}
       {activeTab === "users" && (
         <UserManagement
           companies={companies}
@@ -131,125 +402,12 @@ export default function SettingsView({
         />
       )}
 
-      {/* Tab 2: Company Entities */}
+      {/* Tab 3: Company Entities */}
       {activeTab === "companies" && (
         <CompanyManagementView
           currentRole={currentRole}
           onRefreshMetadata={onRefreshCompanies}
         />
-      )}
-
-      {/* Tab 3: System & Diagnostics */}
-      {activeTab === "system" && (
-        <div className="space-y-6">
-          {/* Database Diagnostic Card */}
-          <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-2xs space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div className="flex items-center gap-2.5">
-                <div className="p-2 bg-emerald-50 text-emerald-600 rounded-lg">
-                  {isCloud ? <Cloud className="w-5 h-5" /> : <Database className="w-5 h-5" />}
-                </div>
-                <div>
-                  <h3 className="font-bold text-xs uppercase tracking-wider text-slate-800">
-                    {isCloud ? "Supabase Cloud PostgreSQL" : "Local Development Database"}
-                  </h3>
-                  <p className="text-[11px] text-slate-500">
-                    {isCloud
-                      ? "Managed PostgreSQL 17 • Row Level Security & Private Storage"
-                      : "Prisma ORM engine & live schema on localhost"}
-                  </p>
-                </div>
-              </div>
-
-              <button
-                onClick={checkHealth}
-                disabled={loading}
-                className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-50"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
-                <span>Test Connection</span>
-              </button>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-              <div className="p-3 bg-slate-50 rounded-xl border border-slate-100">
-                <span className="text-slate-400 block text-[11px]">Connection Status</span>
-                {healthData?.connected ? (
-                  <span className="font-bold text-emerald-600 flex items-center gap-1 mt-0.5">
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    Active & Persistent
-                  </span>
-                ) : (
-                  <span className="font-bold text-rose-600">Disconnected</span>
-                )}
-              </div>
-
-              <div className="p-3 bg-slate-50 rounded-xl border border-slate-100">
-                <span className="text-slate-400 block text-[11px]">Backend Architecture</span>
-                <span className="font-bold text-slate-800 mt-0.5 block">
-                  {isCloud ? "Supabase Free Tier ($0/mo)" : "PostgreSQL 16 Local"}
-                </span>
-              </div>
-
-              <div className="p-3 bg-slate-50 rounded-xl border border-slate-100">
-                <span className="text-slate-400 block text-[11px]">Active Entities</span>
-                <span className="font-bold text-slate-800 mt-0.5 block truncate">
-                  {companies.map((c) => c.code).join(" • ")} ({companies.length} Active)
-                </span>
-              </div>
-            </div>
-
-            {isCloud ? (
-              <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs text-slate-600 space-y-1">
-                <p className="font-semibold text-slate-800">Supabase Free Tier Compliance Policy:</p>
-                <p className="text-[11px] text-slate-500 leading-relaxed">
-                  Target monthly cost: <strong>$0.00 / month</strong>. Database quota: 500 MB. Storage quota: 1 GB (Canvas client-side WebP optimization fits 12,000+ asset photos). Bandwidth egress: 2 GB/mo.
-                </p>
-              </div>
-            ) : healthData?.databaseUrl ? (
-              <div className="p-3 bg-slate-900 text-slate-200 rounded-xl font-mono text-[11px] flex items-center gap-2 overflow-x-auto">
-                <Terminal className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                <span>DATABASE_URL: {healthData.databaseUrl}</span>
-              </div>
-            ) : null}
-          </div>
-
-          {/* RBAC Role Governance Card */}
-          <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-2xs space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div className="flex items-center gap-2.5">
-                <div className="p-2 bg-indigo-50 text-indigo-600 rounded-lg">
-                  <ShieldCheck className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="font-bold text-xs uppercase tracking-wider text-slate-800">
-                    Active Role-Based Access Control (RBAC) Persona
-                  </h3>
-                  <p className="text-[11px] text-slate-500">
-                    Simulate permission enforcement, multi-company filtering, and financial masking
-                  </p>
-                </div>
-              </div>
-
-              {!isCloud && !currentUser ? (
-                <RoleSelector currentRole={currentRole} onRoleChange={onRoleChange} />
-              ) : (
-                <span className="px-2.5 py-1 rounded-lg text-xs font-bold bg-purple-100 text-purple-800 border border-purple-200">
-                  Enforced: Super Admin
-                </span>
-              )}
-            </div>
-
-            <div className="p-3 bg-slate-50 rounded-xl border border-slate-100 text-xs text-slate-600 space-y-1">
-              <p>
-                Current active persona: <strong className="text-slate-900">{currentRole}</strong>
-              </p>
-              <p className="text-[11px] text-slate-500 leading-relaxed">
-                Financial capital and net book values are automatically masked at the database level for IT Admin, Auditor, and Employee roles, while being fully visible to Super Admin, Management, and Finance. Company management is strictly restricted to Super Admin.
-              </p>
-            </div>
-          </div>
-        </div>
       )}
     </div>
   );
