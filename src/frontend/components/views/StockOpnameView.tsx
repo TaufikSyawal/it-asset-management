@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback, useRef } from "react";
-import { AssetDTO, CompanyDTO, UserRole, StockOpnameSessionDTO, StockOpnameItemDTO, PhysicalCondition } from "@/shared/types";
+import { AssetDTO, CompanyDTO, EmployeeDTO, UserRole, StockOpnameSessionDTO, StockOpnameItemDTO, PhysicalCondition } from "@/shared/types";
 import { ROLE_PERMISSIONS } from "@/shared/permissions";
 import {
   getStockOpnameSessions,
@@ -9,6 +9,7 @@ import {
   recordScan,
   deleteStockOpnameSession,
   exportStockOpnameToExcel,
+  computeSessionStats,
 } from "@/frontend/services/stockOpnameService";
 import { findAssetByIdentifier } from "@/frontend/services/assetService";
 import { parseQRScanInput } from "@/shared/qrcode";
@@ -37,6 +38,7 @@ import StockOpnameSessionList from "@/frontend/components/stock-opname/StockOpna
 interface StockOpnameViewProps {
   assets: AssetDTO[];
   companies: CompanyDTO[];
+  employees?: EmployeeDTO[];
   currentRole: UserRole;
   currentUserName?: string;
   onViewDetails: (asset: AssetDTO) => void;
@@ -46,6 +48,7 @@ interface StockOpnameViewProps {
 export default function StockOpnameView({
   assets,
   companies,
+  employees = [],
   currentRole,
   currentUserName = "IT Auditor",
   onViewDetails,
@@ -93,7 +96,18 @@ export default function StockOpnameView({
     }
   }, [activeSessionId]);
 
-  // Modals state
+  // Clear ?auditSession= query param on unmount so it does not linger on other views
+  useEffect(() => {
+    return () => {
+      if (typeof window !== "undefined") {
+        const url = new URL(window.location.href);
+        if (url.searchParams.has("auditSession")) {
+          url.searchParams.delete("auditSession");
+          window.history.replaceState({}, "", url.toString());
+        }
+      }
+    };
+  }, []);
   const [isNewModalOpen, setIsNewModalOpen] = useState(false);
   const [isReconcileModalOpen, setIsReconcileModalOpen] = useState(false);
 
@@ -129,9 +143,9 @@ export default function StockOpnameView({
       const session = await getStockOpnameSessionDetails(id);
       if (session) {
         setActiveSession(session);
-        if (session.locationScope && session.locationScope !== "ALL") {
-          setCurrentScanLocation((prev) => prev || session.locationScope || "");
-        }
+        setCurrentScanLocation(
+          session.locationScope && session.locationScope !== "ALL" ? session.locationScope : ""
+        );
       } else {
         setActiveSession(null);
         setActiveSessionError("Could not retrieve audit session details. The session may have been removed or access restricted.");
@@ -150,13 +164,15 @@ export default function StockOpnameView({
   }, [fetchSessions]);
 
   useEffect(() => {
+    setCurrentScanLocation("");
+    setCurrentScanCondition("GOOD");
+    setPendingAudit(null);
+    setIsScannerPaused(false);
+    setAuditSuccessConfirmation(null);
     if (activeSessionId) {
       fetchActiveSession(activeSessionId);
     } else {
       setActiveSession(null);
-      setPendingAudit(null);
-      setIsScannerPaused(false);
-      setAuditSuccessConfirmation(null);
     }
   }, [activeSessionId, fetchActiveSession]);
 
@@ -236,6 +252,7 @@ export default function StockOpnameView({
       // Immediately pause QR decoding, hide camera preview, and open the Review Panel.
       const expLocation = existingItem?.expectedLocation || matchedAsset.location || "HQ";
       const expCondition = (existingItem?.expectedCondition || matchedAsset.physicalCondition || "GOOD") as PhysicalCondition;
+      const expEmpId = existingItem?.expectedEmployeeId ?? matchedAsset.assignedEmployeeId ?? null;
       const expEmpName = existingItem?.expectedEmployee?.name || matchedAsset.assignedEmployee?.name || "Unassigned";
 
       const initActualLocation = currentScanLocation || expLocation;
@@ -247,13 +264,16 @@ export default function StockOpnameView({
         isUnexpected: !existingItem,
         expectedLocation: expLocation,
         expectedCondition: expCondition,
+        expectedEmployeeId: expEmpId,
         expectedEmployeeName: expEmpName,
         actualLocation: initActualLocation,
         actualCondition: initActualCondition,
+        actualEmployeeId: expEmpId,
         actualNotes: "",
         rawScannedText: scannedRaw,
         hasLocationMismatch: initActualLocation.trim().toLowerCase() !== expLocation.trim().toLowerCase(),
         hasConditionMismatch: initActualCondition !== expCondition,
+        hasUserMismatch: false,
       });
 
       setIsScannerPaused(true);
@@ -291,7 +311,7 @@ export default function StockOpnameView({
       const res = await recordScan(activeSessionId, pendingAudit.asset.id, {
         location: pendingAudit.actualLocation || "HQ",
         condition: pendingAudit.actualCondition,
-        employeeId: pendingAudit.sessionItem?.expectedEmployeeId || pendingAudit.asset.assignedEmployeeId || null,
+        employeeId: pendingAudit.actualEmployeeId ?? null,
         notes: pendingAudit.actualNotes ? `${pendingAudit.actualNotes} (Audited by ${currentUserName})` : `Audited by ${currentUserName}`,
       });
 
@@ -305,11 +325,21 @@ export default function StockOpnameView({
       scannerRef.current?.stopCamera();
       setIsScannerPaused(false);
 
+      const optimisticStatus =
+        res.result?.status ||
+        (pendingAudit.isUnexpected
+          ? "UNEXPECTED"
+          : pendingAudit.hasUserMismatch
+            ? "MISMATCH_USER"
+            : pendingAudit.hasLocationMismatch
+              ? "MISMATCH_LOCATION"
+              : "VERIFIED");
+
       // Display Confirmation card with "Scan Next Asset" button
       setAuditSuccessConfirmation({
         assetTag: pendingAudit.asset.assetTag,
         assetName: pendingAudit.asset.assetName,
-        status: res.result?.status || (pendingAudit.hasLocationMismatch ? "MISMATCH_LOCATION" : "VERIFIED"),
+        status: optimisticStatus,
         location: pendingAudit.actualLocation,
         condition: pendingAudit.actualCondition,
         isUnexpected: pendingAudit.isUnexpected,
@@ -317,8 +347,71 @@ export default function StockOpnameView({
         message: res.isOffline ? "Audit queued in local offline storage" : "Audit verified & saved to PostgreSQL database",
       });
 
-      setPendingAudit(null);
-      fetchActiveSession(activeSessionId);
+      if (res.isOffline) {
+        // Skip remote refetch while offline; optimistically update local session items & stats
+        const confirmed = pendingAudit;
+        const nowIso = new Date().toISOString();
+        setActiveSession((prev) => {
+          if (!prev) return prev;
+          const existingItems = prev.items || [];
+          const foundIdx = existingItems.findIndex((i) => i.assetId === confirmed.asset.id);
+          const actualEmp = confirmed.actualEmployeeId
+            ? employees.find((e) => e.id === confirmed.actualEmployeeId) || null
+            : null;
+          let updatedItems: StockOpnameItemDTO[];
+          if (foundIdx >= 0) {
+            updatedItems = existingItems.map((item, idx) =>
+              idx === foundIdx
+                ? {
+                    ...item,
+                    scannedAt: nowIso,
+                    scannedBy: currentUserName,
+                    verificationStatus: optimisticStatus as any,
+                    actualLocation: confirmed.actualLocation,
+                    actualCondition: confirmed.actualCondition,
+                    actualEmployeeId: confirmed.actualEmployeeId,
+                    actualEmployee: actualEmp,
+                    scanCount: (item.scanCount || 0) + 1,
+                    notes: confirmed.actualNotes || item.notes,
+                  }
+                : item
+            );
+          } else {
+            const newItem: StockOpnameItemDTO = {
+              id: `offline_${Date.now()}`,
+              sessionId: prev.id,
+              assetId: confirmed.asset.id,
+              asset: confirmed.asset,
+              expectedLocation: confirmed.expectedLocation,
+              expectedEmployeeId: confirmed.expectedEmployeeId,
+              expectedCondition: confirmed.expectedCondition,
+              scannedAt: nowIso,
+              scannedBy: currentUserName,
+              verificationStatus: "VERIFIED",
+              actualLocation: confirmed.actualLocation,
+              actualCondition: confirmed.actualCondition,
+              actualEmployeeId: confirmed.actualEmployeeId,
+              actualEmployee: actualEmp,
+              isUnexpected: true,
+              scanCount: 1,
+              reconciled: false,
+              notes: confirmed.actualNotes || undefined,
+              createdAt: nowIso,
+              updatedAt: nowIso,
+            };
+            updatedItems = [newItem, ...existingItems];
+          }
+          return {
+            ...prev,
+            items: updatedItems,
+            stats: computeSessionStats(updatedItems),
+          };
+        });
+        setPendingAudit(null);
+      } else {
+        setPendingAudit(null);
+        fetchActiveSession(activeSessionId);
+      }
     } catch (err: any) {
       toast.error(
         "Audit scan failed",
@@ -364,6 +457,7 @@ export default function StockOpnameView({
   };
 
   const handleExportSession = async (sessionId: string) => {
+    if (!permissions.canExportAssets) return;
     const res = await exportStockOpnameToExcel(sessionId);
     if (!res.success) {
       toast.error("Export failed", res.error || "Could not load session details for export.");
@@ -486,14 +580,16 @@ export default function StockOpnameView({
               <span>Print QR labels</span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => handleExportSession(activeSession.id)}
-              className="inline-flex items-center gap-1.5 h-9 px-3.5 bg-white border border-[#E5E5E5] text-[#171717] rounded-md text-[13px] font-medium hover:bg-[#F5F5F5] transition-colors whitespace-nowrap"
-            >
-              <Download className="w-4 h-4 text-[#525252]" strokeWidth={1.75} />
-              <span>Export Excel</span>
-            </button>
+            {permissions.canExportAssets && (
+              <button
+                type="button"
+                onClick={() => handleExportSession(activeSession.id)}
+                className="inline-flex items-center gap-1.5 h-9 px-3.5 bg-white border border-[#E5E5E5] text-[#171717] rounded-md text-[13px] font-medium hover:bg-[#F5F5F5] transition-colors whitespace-nowrap"
+              >
+                <Download className="w-4 h-4 text-[#525252]" strokeWidth={1.75} />
+                <span>Export Excel</span>
+              </button>
+            )}
 
             {!isCompleted && permissions.canReconcileStockOpname && (
               <button
@@ -587,7 +683,7 @@ export default function StockOpnameView({
         </section>
 
         {/* 3. Live Scanner & Field Config Card */}
-        {!isCompleted && (
+        {!isCompleted && permissions.canManageStockOpname && (
           <section className="bg-white rounded-lg border border-[#E5E5E5] overflow-hidden">
             {/* Compact Field Config Strip */}
             <div className="px-5 py-3 bg-[#F5F5F5] border-b border-[#E5E5E5] flex flex-wrap items-center justify-between gap-3">
@@ -645,6 +741,7 @@ export default function StockOpnameView({
                 auditSuccessConfirmation={auditSuccessConfirmation}
                 sessionNumber={activeSession.sessionNumber}
                 auditorName={activeSession.conductedBy || currentUserName}
+                employees={employees}
                 isConfirming={isConfirmingAudit}
                 onChangePending={setPendingAudit}
                 onConfirm={handleConfirmAudit}
@@ -657,6 +754,7 @@ export default function StockOpnameView({
               <QRCameraScanner
                 ref={scannerRef}
                 onScan={handleScanSubmit}
+                onOfflineSynced={() => fetchActiveSession(activeSession.id)}
                 isPaused={isScannerPaused}
                 activeSessionId={activeSession.id}
                 defaultLocation={currentScanLocation}
@@ -697,6 +795,7 @@ export default function StockOpnameView({
         sessions={sessions}
         loading={loadingSessions}
         canManage={permissions.canManageStockOpname}
+        canExport={permissions.canExportAssets}
         assets={assets}
         onRefresh={fetchSessions}
         onSelectSession={setActiveSessionId}

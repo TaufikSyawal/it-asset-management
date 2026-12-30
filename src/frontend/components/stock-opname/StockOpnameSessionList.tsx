@@ -9,6 +9,7 @@ interface StockOpnameSessionListProps {
   sessions: StockOpnameSessionDTO[];
   loading: boolean;
   canManage: boolean;
+  canExport: boolean;
   assets: AssetDTO[];
   onRefresh: () => void;
   onSelectSession: (id: string) => void;
@@ -22,6 +23,7 @@ export default function StockOpnameSessionList({
   sessions,
   loading,
   canManage,
+  canExport,
   assets,
   onRefresh,
   onSelectSession,
@@ -259,6 +261,8 @@ export default function StockOpnameSessionList({
                     progressPercentage: 0,
                   };
 
+                  const remainingExpected = Math.max(0, stats.totalExpected - stats.scannedCount);
+
                   return (
                     <tr
                       key={s.id}
@@ -333,19 +337,19 @@ export default function StockOpnameSessionList({
                               {stats.userMismatchCount} User
                             </span>
                           )}
-                          {stats.totalExpected - stats.scannedCount > 0 &&
+                          {remainingExpected > 0 &&
                             (isCompleted ? (
                               <span className="px-1.5 py-0.5 rounded-full bg-[#FFEDEB] text-[#930012] font-medium">
-                                {stats.totalExpected - stats.scannedCount} Miss
+                                {remainingExpected} Miss
                               </span>
                             ) : (
                               <span className="px-1.5 py-0.5 rounded-full bg-[#F5F5F5] border border-[#E5E5E5] text-[#525252] font-medium">
-                                {stats.totalExpected - stats.scannedCount} Pending
+                                {remainingExpected} Pending
                               </span>
                             ))}
                           {stats.locationMismatchCount === 0 &&
                             stats.userMismatchCount === 0 &&
-                            stats.totalExpected - stats.scannedCount === 0 && (
+                            remainingExpected === 0 && (
                               <span className="text-[#097350] font-medium font-sans inline-flex items-center gap-1">
                                 <CheckCircle2 className="w-3.5 h-3.5" />
                                 None
@@ -367,16 +371,18 @@ export default function StockOpnameSessionList({
                         >
                           Open audit
                         </button>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onExportSession(s.id);
-                          }}
-                          className="text-xs font-medium text-[#525252] hover:text-[#171717]"
-                        >
-                          Excel
-                        </button>
+                        {canExport && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onExportSession(s.id);
+                            }}
+                            className="text-xs font-medium text-[#525252] hover:text-[#171717]"
+                          >
+                            Excel
+                          </button>
+                        )}
                         {!isCompleted && canManage && (
                           <button
                             type="button"

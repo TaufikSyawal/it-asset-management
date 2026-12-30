@@ -11,7 +11,7 @@ import { mapRowToAssetDTO } from "./assetService";
 import * as XLSX from "xlsx";
 import { sanitizeExcelRows } from "@/shared/format";
 
-function computeSessionStats(items: StockOpnameItemDTO[]): StockOpnameSessionStats {
+export function computeSessionStats(items: StockOpnameItemDTO[]): StockOpnameSessionStats {
   const totalExpected = items.filter((i) => !i.isUnexpected).length;
   let scannedCount = 0;
   let verifiedCount = 0;
@@ -22,7 +22,7 @@ function computeSessionStats(items: StockOpnameItemDTO[]): StockOpnameSessionSta
   let duplicateScansCount = 0;
 
   for (const item of items) {
-    if (item.scannedAt) scannedCount++;
+    if (!item.isUnexpected && item.scannedAt) scannedCount++;
     if (item.verificationStatus === "VERIFIED") verifiedCount++;
     else if (item.verificationStatus === "MISMATCH_LOCATION") locationMismatchCount++;
     else if (item.verificationStatus === "MISMATCH_USER") userMismatchCount++;
@@ -32,7 +32,8 @@ function computeSessionStats(items: StockOpnameItemDTO[]): StockOpnameSessionSta
     if (item.scanCount > 1) duplicateScansCount++;
   }
 
-  const progressPercentage = totalExpected > 0 ? Math.round((scannedCount / totalExpected) * 100) : 0;
+  const progressPercentage =
+    totalExpected > 0 ? Math.min(100, Math.round((scannedCount / totalExpected) * 100)) : 0;
 
   return {
     totalExpected,
@@ -79,7 +80,7 @@ export async function getStockOpnameSessions(companyId?: string): Promise<StockO
             scannedAt: i.scanned_at,
             verificationStatus: i.verification_status,
             isUnexpected: !!i.is_unexpected,
-            scanCount: i.scan_count || 1,
+            scanCount: i.scan_count ?? 0,
           }))
         );
 
@@ -209,7 +210,7 @@ export async function getStockOpnameSessionDetails(sessionId: string): Promise<S
         actualEmployeeId: i.actual_employee_id,
         actualEmployee: i.actual_employee_id ? employeeMap[i.actual_employee_id] || null : null,
         isUnexpected: !!i.is_unexpected,
-        scanCount: i.scan_count || 1,
+        scanCount: i.scan_count ?? 0,
         discrepancyNotes: i.discrepancy_notes,
         reconciled: !!i.reconciled,
         notes: i.notes,
@@ -263,6 +264,7 @@ export async function createStockOpnameSession(payload: {
   companyId?: string | null;
   locationScope?: string;
   categoryScope?: string;
+  conductedBy?: string;
   notes?: string | null;
 }): Promise<{ session: any; error: string | null }> {
   if (isSupabaseConfigured()) {
@@ -372,14 +374,40 @@ export async function recordScan(
 
 export async function reconcileStockOpnameSession(
   sessionId: string,
-  reconciliationNotes?: string
+  reconciliationNotes?: string,
+  options?: {
+    applyLocationUpdates?: boolean;
+    applyConditionUpdates?: boolean;
+    markUnscannedAsMissing?: boolean;
+  }
 ): Promise<{ result: any; error: string | null }> {
+  const applyLocationUpdates = options?.applyLocationUpdates ?? true;
+  const applyConditionUpdates = options?.applyConditionUpdates ?? true;
+  const markUnscannedAsMissing = options?.markUnscannedAsMissing ?? false;
+
   if (isSupabaseConfigured()) {
     try {
-      const { data, error } = await supabase.rpc("reconcile_stock_opname", {
+      let { data, error } = await supabase.rpc("reconcile_stock_opname", {
         p_session_id: sessionId,
         p_reconciliation_notes: reconciliationNotes || null,
+        p_apply_location_updates: applyLocationUpdates,
+        p_apply_condition_updates: applyConditionUpdates,
+        p_mark_unscanned_as_missing: markUnscannedAsMissing,
       });
+
+      if (
+        error &&
+        (error.code === "PGRST202" ||
+          error.message?.toLowerCase().includes("could not find the function"))
+      ) {
+        console.warn("reconcile_stock_opname 5-arg signature unavailable, retrying 2-arg RPC:", error.message);
+        const fallbackRpc = await supabase.rpc("reconcile_stock_opname", {
+          p_session_id: sessionId,
+          p_reconciliation_notes: reconciliationNotes || null,
+        });
+        data = fallbackRpc.data;
+        error = fallbackRpc.error;
+      }
 
       if (error) return { result: null, error: error.message };
       return { result: data, error: null };
@@ -393,7 +421,12 @@ export async function reconcileStockOpnameSession(
     const res = await fetch(`/api/stock-opname/sessions/${sessionId}/reconcile`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ reconciliationNotes }),
+      body: JSON.stringify({
+        reconciliationNotes,
+        applyLocationUpdates,
+        applyConditionUpdates,
+        markUnscannedAsMissing,
+      }),
     });
     const json = await res.json();
     if (res.ok) return { result: json, error: null };

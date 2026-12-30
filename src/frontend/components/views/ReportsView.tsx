@@ -41,6 +41,7 @@ export default function ReportsView({
 
   // Export full report to Excel (.xlsx)
   const handleExportExcel = () => {
+    if (!permissions.canExportAssets) return;
     const wb = XLSX.utils.book_new();
 
     // Sheet 1: Executive KPI Summary
@@ -188,14 +189,16 @@ export default function ReportsView({
             <span>Print / PDF</span>
           </button>
 
-          <button
-            type="button"
-            onClick={handleExportExcel}
-            className="h-8 px-3 bg-[#5B0017] hover:bg-[#881237] text-white rounded-md text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors"
-          >
-            <Download className="w-4 h-4" />
-            <span>Export Excel (.xlsx)</span>
-          </button>
+          {permissions.canExportAssets && (
+            <button
+              type="button"
+              onClick={handleExportExcel}
+              className="h-8 px-3 bg-[#5B0017] hover:bg-[#881237] text-white rounded-md text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors"
+            >
+              <Download className="w-4 h-4" />
+              <span>Export Excel (.xlsx)</span>
+            </button>
+          )}
         </div>
       </div>
 

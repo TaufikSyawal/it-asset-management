@@ -387,8 +387,11 @@ export default function AppShell() {
 
     updateOfflineCount();
     const unregister = registerAutoSyncListener(async (res) => {
+      await updateOfflineCount();
+      if (res.failed > 0) {
+        console.warn(`Offline sync completed with ${res.failed} failed item(s).`);
+      }
       if (res.synced > 0) {
-        updateOfflineCount();
         fetchAssets();
         fetchScopedAssets();
       }
@@ -412,6 +415,14 @@ export default function AppShell() {
   const handleSignOut = async () => {
     await signOut();
     setAuthenticatedUser(null);
+    if (typeof window !== "undefined") {
+      sessionStorage.removeItem("active_stock_opname_id");
+      const u = new URL(window.location.href);
+      if (u.searchParams.has("auditSession")) {
+        u.searchParams.delete("auditSession");
+        window.history.replaceState({}, "", u.toString());
+      }
+    }
     if (isCloudAuthMode()) {
       setIsAuthModalOpen(true);
     }
@@ -789,7 +800,7 @@ export default function AppShell() {
                   assets={scopedAssets}
                   currentRole={currentRole}
                   onViewDetails={handleViewDetails}
-                  onAssignAsset={handleAssignAsset}
+                  onAssignAsset={(asset) => handleAssignAsset("RETURN", asset)}
                   onSendToMaintenance={() => handleAssignAsset("REPLACEMENT")}
                   onRefresh={() => {
                     fetchAssets();
@@ -802,6 +813,7 @@ export default function AppShell() {
                 <StockOpnameView
                   assets={scopedAssets}
                   companies={companies}
+                  employees={employees}
                   currentRole={currentRole}
                   currentUserName={authenticatedUser?.name || currentRole.replace("_", " ")}
                   onViewDetails={handleViewDetails}
@@ -823,6 +835,7 @@ export default function AppShell() {
                 <AuditHistoryView
                   currentRole={currentRole}
                   companies={companies}
+                  onReturnToLanding={() => setActiveView(getDefaultLandingView(currentRole))}
                 />
               )}
 

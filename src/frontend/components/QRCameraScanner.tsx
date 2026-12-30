@@ -24,6 +24,11 @@ import {
   Loader2,
   PauseCircle,
 } from "lucide-react";
+import {
+  getOfflineScansForSession,
+  syncOfflineScans,
+  OFFLINE_QUEUE_EVENT,
+} from "@/frontend/services/offlineSyncService";
 
 export interface QRCameraScannerHandle {
   startCamera: () => void;
@@ -34,6 +39,7 @@ export interface QRCameraScannerHandle {
 
 interface QRCameraScannerProps {
   onScan: (scannedText: string, isOffline?: boolean) => Promise<{ success: boolean; message?: string }>;
+  onOfflineSynced?: () => void;
   isProcessing?: boolean;
   isPaused?: boolean;
   activeSessionId?: string;
@@ -41,24 +47,14 @@ interface QRCameraScannerProps {
   placeholder?: string;
 }
 
-export interface OfflineScanRecord {
-  id: string;
-  sessionId: string;
-  rawInput: string;
-  actualLocation?: string;
-  actualCondition?: string;
-  actualEmployeeId?: string;
-  scannedAt: string;
-}
-
 const QRCameraScanner = forwardRef<QRCameraScannerHandle, QRCameraScannerProps>(
   function QRCameraScanner(
     {
       onScan,
+      onOfflineSynced,
       isProcessing = false,
       isPaused = false,
       activeSessionId,
-      defaultLocation,
       placeholder = "Enter Asset Tag, Asset ID, or Serial Number...",
     },
     ref
@@ -72,10 +68,13 @@ const QRCameraScanner = forwardRef<QRCameraScannerHandle, QRCameraScannerProps>(
     const [soundEnabled, setSoundEnabled] = useState(true);
     const [lastScannedCode, setLastScannedCode] = useState<string | null>(null);
     const [scanFeedback, setScanFeedback] = useState<{ type: "success" | "error" | "info"; msg: string } | null>(null);
-    const [offlineQueue, setOfflineQueue] = useState<OfflineScanRecord[]>([]);
+    const [offlineQueueCount, setOfflineQueueCount] = useState(0);
     const [isSyncing, setIsSyncing] = useState(false);
 
-    // Video & Processing Refs
+    // Lifecycle, Video & Processing Refs
+    const mountedRef = useRef(true);
+    const cameraRequestIdRef = useRef(0);
+    const audioCtxRef = useRef<AudioContext | null>(null);
     const videoRef = useRef<HTMLVideoElement | null>(null);
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const animationFrameId = useRef<number | null>(null);
@@ -91,9 +90,6 @@ const QRCameraScanner = forwardRef<QRCameraScannerHandle, QRCameraScannerProps>(
     const hidBufferRef = useRef<string>("");
     const lastKeyTimeRef = useRef<number>(0);
 
-    // Storage key for conflict-safe offline queue
-    const queueStorageKey = activeSessionId ? `opname_offline_queue_${activeSessionId}` : "opname_offline_queue_global";
-
     // Check for available video devices (detect front/back cameras)
     useEffect(() => {
       if (typeof navigator !== "undefined" && navigator.mediaDevices?.enumerateDevices) {
@@ -107,13 +103,19 @@ const QRCameraScanner = forwardRef<QRCameraScannerHandle, QRCameraScannerProps>(
       }
     }, []);
 
-    // Play audio beep via Web Audio API (zero audio file dependencies)
+    // Play audio beep via shared Web Audio API context (zero audio file dependencies)
     const playBeep = useCallback((freq = 880, duration = 0.08) => {
       if (!soundEnabled || typeof window === "undefined") return;
       try {
         const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
         if (!AudioCtx) return;
-        const ctx = new AudioCtx();
+        if (!audioCtxRef.current || audioCtxRef.current.state === "closed") {
+          audioCtxRef.current = new AudioCtx();
+        }
+        const ctx = audioCtxRef.current;
+        if (ctx.state === "suspended") {
+          ctx.resume().catch(() => {});
+        }
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
         osc.type = "sine";
@@ -163,33 +165,6 @@ const QRCameraScanner = forwardRef<QRCameraScannerHandle, QRCameraScannerProps>(
         playBeep(880, 0.08);
         triggerHaptic();
 
-        // Check online status
-        const isOnline = typeof navigator !== "undefined" ? navigator.onLine : true;
-
-        if (!isOnline && activeSessionId) {
-          // Queue offline
-          const offlineRecord: OfflineScanRecord = {
-            id: `off_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-            sessionId: activeSessionId,
-            rawInput: trimmed,
-            actualLocation: defaultLocation,
-            scannedAt: new Date().toISOString(),
-          };
-          const updated = [...offlineQueue, offlineRecord];
-          setOfflineQueue(updated);
-          try {
-            localStorage.setItem(queueStorageKey, JSON.stringify(updated));
-          } catch {
-            // ignore
-          }
-
-          setScanFeedback({
-            type: "info",
-            msg: `Offline: Scan queued (${updated.length} pending sync). Will auto-submit when reconnected.`,
-          });
-          return;
-        }
-
         try {
           const result = await onScan(trimmed);
           if (result.success) {
@@ -200,29 +175,7 @@ const QRCameraScanner = forwardRef<QRCameraScannerHandle, QRCameraScannerProps>(
             setScanFeedback({ type: "error", msg: result.message || `Scan issue: ${trimmed}` });
           }
         } catch (err: any) {
-          // Network failed during request -> save offline
-          if (activeSessionId) {
-            const offlineRecord: OfflineScanRecord = {
-              id: `off_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-              sessionId: activeSessionId,
-              rawInput: trimmed,
-              actualLocation: defaultLocation,
-              scannedAt: new Date().toISOString(),
-            };
-            const updated = [...offlineQueue, offlineRecord];
-            setOfflineQueue(updated);
-            try {
-              localStorage.setItem(queueStorageKey, JSON.stringify(updated));
-            } catch {
-              // ignore
-            }
-            setScanFeedback({
-              type: "info",
-              msg: `Network interruption: Scan safely queued locally (${updated.length} pending).`,
-            });
-          } else {
-            setScanFeedback({ type: "error", msg: err.message || "Failed to submit scan" });
-          }
+          setScanFeedback({ type: "error", msg: err.message || "Failed to process scan" });
         }
 
         // Clear feedback after 4 seconds
@@ -230,7 +183,7 @@ const QRCameraScanner = forwardRef<QRCameraScannerHandle, QRCameraScannerProps>(
           setScanFeedback((curr) => (curr?.msg.includes(trimmed) ? null : curr));
         }, 4000);
       },
-      [isProcessing, isPaused, activeSessionId, defaultLocation, offlineQueue, queueStorageKey, onScan, playBeep, triggerHaptic]
+      [isProcessing, isPaused, onScan, playBeep, triggerHaptic]
     );
 
     // Auto-focus input on mount & listen for hardware HID barcode scanner input
@@ -242,10 +195,12 @@ const QRCameraScanner = forwardRef<QRCameraScannerHandle, QRCameraScannerProps>(
         if (isPaused) return;
 
         const activeEl = document.activeElement;
+        if (activeEl === inputRef.current) return;
+
         const isOtherInput = activeEl instanceof HTMLInputElement || activeEl instanceof HTMLTextAreaElement;
         
         // If user is focused on a different form field (e.g., search modal, notes), ignore global barcode capture
-        if (isOtherInput && activeEl !== inputRef.current) return;
+        if (isOtherInput) return;
 
         const now = Date.now();
         const interval = now - lastKeyTimeRef.current;
@@ -266,8 +221,8 @@ const QRCameraScanner = forwardRef<QRCameraScannerHandle, QRCameraScannerProps>(
 
         // Accumulate printable characters from scanner
         if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
-          // If long pause (> 150ms) and focus is not on input, reset buffer for new scan
-          if (interval > 150 && !activeEl) {
+          // If long pause (> 150ms), reset buffer for new scan
+          if (interval > 150) {
             hidBufferRef.current = e.key;
           } else {
             hidBufferRef.current += e.key;
@@ -281,27 +236,27 @@ const QRCameraScanner = forwardRef<QRCameraScannerHandle, QRCameraScannerProps>(
       };
     }, [handleScannedValue, isPaused]);
 
-    // Load offline queue from localStorage
-    useEffect(() => {
-      try {
-        const stored = localStorage.getItem(queueStorageKey);
-        if (stored) {
-          setOfflineQueue(JSON.parse(stored));
-        }
-      } catch {
-        // ignore
+    // Subscribe to unified IndexedDB offline queue for the active session
+    const refreshOfflineCount = useCallback(async () => {
+      if (!activeSessionId) {
+        setOfflineQueueCount(0);
+        return;
       }
-    }, [queueStorageKey]);
+      const items = await getOfflineScansForSession(activeSessionId);
+      if (mountedRef.current) {
+        setOfflineQueueCount(items.length);
+      }
+    }, [activeSessionId]);
 
-    // Save offline queue helper
-    const saveOfflineQueue = (queue: OfflineScanRecord[]) => {
-      setOfflineQueue(queue);
-      try {
-        localStorage.setItem(queueStorageKey, JSON.stringify(queue));
-      } catch {
-        // ignore
-      }
-    };
+    useEffect(() => {
+      refreshOfflineCount();
+      if (typeof window === "undefined") return;
+      const handleQueueChange = () => {
+        refreshOfflineCount();
+      };
+      window.addEventListener(OFFLINE_QUEUE_EVENT, handleQueueChange);
+      return () => window.removeEventListener(OFFLINE_QUEUE_EVENT, handleQueueChange);
+    }, [refreshOfflineCount]);
 
     // Start Scan Processing Loop
     const startScanLoop = useCallback(() => {
@@ -375,6 +330,7 @@ const QRCameraScanner = forwardRef<QRCameraScannerHandle, QRCameraScannerProps>(
     // Start Camera Stream
     const startCamera = async (targetFacingMode?: "environment" | "user") => {
       const mode = targetFacingMode || facingMode;
+      const reqId = ++cameraRequestIdRef.current;
       setCameraError(null);
       setCameraLoading(true);
 
@@ -412,6 +368,12 @@ const QRCameraScanner = forwardRef<QRCameraScannerHandle, QRCameraScannerProps>(
           }
         }
 
+        // Guard against unmount or superseded camera request while getUserMedia was pending
+        if (!mountedRef.current || reqId !== cameraRequestIdRef.current) {
+          stream.getTracks().forEach((track) => track.stop());
+          return;
+        }
+
         streamRef.current = stream;
 
         // Step 2: Bind stream to video element (which is always mounted in the DOM)
@@ -426,18 +388,34 @@ const QRCameraScanner = forwardRef<QRCameraScannerHandle, QRCameraScannerProps>(
             await video.play();
           } catch (playErr) {
             console.warn("video.play() promise delayed or pending metadata:", playErr);
-            // Wait for loadedmetadata event
-            await new Promise<void>((resolve) => {
-              video.onloadedmetadata = async () => {
-                try {
-                  await video.play();
-                } catch (e) {
-                  console.warn("video.play() failed on loadedmetadata:", e);
-                }
-                resolve();
-              };
-            });
+            if (video.readyState < 1) {
+              await new Promise<void>((resolve) => {
+                let settled = false;
+                const done = () => {
+                  if (settled) return;
+                  settled = true;
+                  video.onloadedmetadata = null;
+                  resolve();
+                };
+                const timer = setTimeout(done, 3000);
+                video.onloadedmetadata = async () => {
+                  clearTimeout(timer);
+                  try {
+                    await video.play();
+                  } catch (e) {
+                    console.warn("video.play() failed on loadedmetadata:", e);
+                  }
+                  done();
+                };
+              });
+            }
           }
+        }
+
+        if (!mountedRef.current || reqId !== cameraRequestIdRef.current) {
+          stream.getTracks().forEach((track) => track.stop());
+          if (streamRef.current === stream) streamRef.current = null;
+          return;
         }
 
         setCameraActive(true);
@@ -446,6 +424,7 @@ const QRCameraScanner = forwardRef<QRCameraScannerHandle, QRCameraScannerProps>(
           startScanLoop();
         }
       } catch (err: any) {
+        if (!mountedRef.current || reqId !== cameraRequestIdRef.current) return;
         console.warn("Camera access failed:", err);
         let errMsg = "Camera access error. Please ensure permissions are granted or use manual entry below.";
         if (err.name === "NotAllowedError" || err.name === "PermissionDeniedError") {
@@ -472,6 +451,7 @@ const QRCameraScanner = forwardRef<QRCameraScannerHandle, QRCameraScannerProps>(
 
     // Stop Camera Stream
     const stopCamera = () => {
+      cameraRequestIdRef.current++;
       if (animationFrameId.current) {
         cancelAnimationFrame(animationFrameId.current);
         animationFrameId.current = null;
@@ -489,8 +469,12 @@ const QRCameraScanner = forwardRef<QRCameraScannerHandle, QRCameraScannerProps>(
 
     // Cleanup on unmount
     useEffect(() => {
+      mountedRef.current = true;
       return () => {
+        mountedRef.current = false;
         stopCamera();
+        audioCtxRef.current?.close().catch(() => {});
+        audioCtxRef.current = null;
       };
     }, []);
 
@@ -517,48 +501,49 @@ const QRCameraScanner = forwardRef<QRCameraScannerHandle, QRCameraScannerProps>(
       handleScannedValue(value, "MANUAL");
     };
 
-    // Sync offline queue
+    // Sync unified IndexedDB offline queue
     const syncOfflineQueue = async () => {
-      if (offlineQueue.length === 0 || isSyncing) return;
+      if (offlineQueueCount === 0 || isSyncing) return;
       setIsSyncing(true);
 
-      let syncedCount = 0;
-      const remainingQueue: OfflineScanRecord[] = [];
+      try {
+        const res = await syncOfflineScans();
+        await refreshOfflineCount();
 
-      for (const item of offlineQueue) {
-        try {
-          const res = await onScan(item.rawInput, true);
-          if (res.success) {
-            syncedCount++;
-          } else {
-            remainingQueue.push(item);
-          }
-        } catch {
-          remainingQueue.push(item);
+        if (res.synced > 0) {
+          setScanFeedback({
+            type: "success",
+            msg: `Successfully synchronized ${res.synced} offline scan(s) to database.`,
+          });
+          playBeep(1046, 0.1);
+          onOfflineSynced?.();
+        } else if (res.permanentFailed > 0) {
+          setScanFeedback({
+            type: "error",
+            msg: `${res.permanentFailed} offline scan(s) could not be applied because the session was closed or asset was removed.`,
+          });
+          playBeep(330, 0.18);
+        } else if (res.failed > 0) {
+          setScanFeedback({
+            type: "error",
+            msg: `${res.failed} offline scan(s) failed to sync. Check connection and retry.`,
+          });
+          playBeep(330, 0.18);
         }
-      }
-
-      saveOfflineQueue(remainingQueue);
-      setIsSyncing(false);
-
-      if (syncedCount > 0) {
-        setScanFeedback({
-          type: "success",
-          msg: `Successfully synchronized ${syncedCount} offline scans to PostgreSQL.`,
-        });
-        playBeep(1046, 0.1);
+      } finally {
+        if (mountedRef.current) setIsSyncing(false);
       }
     };
 
     return (
       <div className="flex flex-col gap-3">
         {/* Offline Queue Notice */}
-        {offlineQueue.length > 0 && (
+        {offlineQueueCount > 0 && (
           <div className="px-3.5 py-2.5 bg-[#FEF3C7] border border-[#B45309]/30 rounded-md flex flex-wrap items-center justify-between gap-2 text-xs text-[#92400E]">
             <div className="flex items-center gap-2">
               <WifiOff className="w-4 h-4 text-[#B45309] shrink-0" />
               <span>
-                <strong>{offlineQueue.length} offline scans queued</strong> in local storage.
+                <strong>{offlineQueueCount} offline scan{offlineQueueCount > 1 ? "s" : ""} queued</strong> in local IndexedDB.
               </span>
             </div>
             <button
@@ -645,6 +630,7 @@ const QRCameraScanner = forwardRef<QRCameraScannerHandle, QRCameraScannerProps>(
               onKeyDown={(e) => {
                 if (e.key === "Enter" || e.key === "Tab") {
                   e.preventDefault();
+                  e.stopPropagation();
                   const val = manualInput.trim();
                   if (val && !isPaused) {
                     setManualInput("");

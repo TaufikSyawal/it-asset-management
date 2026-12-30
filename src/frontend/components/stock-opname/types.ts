@@ -6,13 +6,16 @@ export interface PendingAuditState {
   isUnexpected: boolean;
   expectedLocation: string;
   expectedCondition: PhysicalCondition;
+  expectedEmployeeId: string | null;
   expectedEmployeeName: string;
   actualLocation: string;
   actualCondition: PhysicalCondition;
+  actualEmployeeId: string | null;
   actualNotes: string;
   rawScannedText: string;
   hasLocationMismatch: boolean;
   hasConditionMismatch: boolean;
+  hasUserMismatch: boolean;
 }
 
 export interface ConfirmedAuditState {

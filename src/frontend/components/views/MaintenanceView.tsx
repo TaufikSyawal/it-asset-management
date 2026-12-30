@@ -75,10 +75,10 @@ export default function MaintenanceView({
     if (!search) return true;
     const q = search.toLowerCase();
     return (
-      a.assetTag.toLowerCase().includes(q) ||
-      a.assetName.toLowerCase().includes(q) ||
-      (a.notes && a.notes.toLowerCase().includes(q)) ||
-      a.model.toLowerCase().includes(q)
+      (a.assetTag || "").toLowerCase().includes(q) ||
+      (a.assetName || "").toLowerCase().includes(q) ||
+      (a.notes || "").toLowerCase().includes(q) ||
+      (a.model || "").toLowerCase().includes(q)
     );
   });
 

@@ -91,7 +91,7 @@ export async function GET(
 
     // Compute live audit statistics
     const totalExpected = sessionRecord.items.filter((it) => !it.isUnexpected).length;
-    const scannedCount = sessionRecord.items.filter((it) => it.scannedAt !== null).length;
+    const scannedCount = sessionRecord.items.filter((it) => !it.isUnexpected && it.scannedAt !== null).length;
     const verifiedCount = sessionRecord.items.filter((it) => it.verificationStatus === "VERIFIED").length;
     const locationMismatchCount = sessionRecord.items.filter((it) => it.verificationStatus === "MISMATCH_LOCATION").length;
     const userMismatchCount = sessionRecord.items.filter((it) => it.verificationStatus === "MISMATCH_USER").length;

@@ -46,7 +46,7 @@ export async function GET(request: Request) {
 
     const formattedSessions: StockOpnameSessionDTO[] = sessions.map((s) => {
       const totalExpected = s.items.filter((it) => !it.isUnexpected).length;
-      const scannedCount = s.items.filter((it) => it.scannedAt !== null).length;
+      const scannedCount = s.items.filter((it) => !it.isUnexpected && it.scannedAt !== null).length;
       const verifiedCount = s.items.filter((it) => it.verificationStatus === "VERIFIED").length;
       const locationMismatchCount = s.items.filter((it) => it.verificationStatus === "MISMATCH_LOCATION").length;
       const userMismatchCount = s.items.filter((it) => it.verificationStatus === "MISMATCH_USER").length;

@@ -36,8 +36,8 @@ export default function StockOpnameItemsTable({
     if (itemTab === "USER_MISMATCH" && item.verificationStatus !== "MISMATCH_USER") return false;
     if (
       itemTab === "MISSING" &&
-      item.verificationStatus !== "MISSING" &&
-      !(isCompleted && item.verificationStatus === "PENDING")
+      (item.isUnexpected ||
+        (item.verificationStatus !== "MISSING" && item.verificationStatus !== "PENDING"))
     ) {
       return false;
     }

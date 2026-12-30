@@ -1,6 +1,14 @@
 import { supabase, isSupabaseConfigured } from "@/frontend/lib/supabase";
 import { AssetDTO, AssetFilters, CompanyDTO, EmployeeDTO, AssetPhotoDTO, DashboardStats } from "@/shared/types";
 import { sortByEntityOrder } from "@/shared/format";
+import { parseQRScanInput } from "@/shared/qrcode";
+
+/**
+ * Strips PostgREST filter-breaking syntax characters before building `.or()` expressions.
+ */
+export function sanitizePostgrestSearch(raw: string): string {
+  return raw.replace(/[,()\\*"]/g, " ").replace(/\s+/g, " ").trim();
+}
 
 /**
  * Transforms snake_case database record to camelCase AssetDTO
@@ -218,11 +226,14 @@ export async function getAssets(filters: AssetFilters): Promise<AssetsQueryResul
         query = query.eq("is_duplicate_tag", true);
       }
       if (filters.needsAttention) {
-        query = query.or("is_duplicate_tag.eq.true,status.eq.MAINTENANCE,status.eq.MISSING,physical_condition.eq.POOR,physical_condition.eq.DAMAGED,serial_number.is.null,serial_number.eq.''");
+        query = query.or('is_duplicate_tag.eq.true,status.eq.MAINTENANCE,status.eq.MISSING,physical_condition.eq.POOR,physical_condition.eq.DAMAGED,serial_number.is.null,serial_number.eq.""');
       }
       if (filters.search && filters.search.trim()) {
-        const s = `%${filters.search.trim()}%`;
-        query = query.or(`asset_name.ilike.${s},asset_tag.ilike.${s},model.ilike.${s},serial_number.ilike.${s}`);
+        const safeSearch = sanitizePostgrestSearch(filters.search);
+        if (safeSearch) {
+          const s = `%${safeSearch}%`;
+          query = query.or(`asset_name.ilike."${s}",asset_tag.ilike."${s}",model.ilike."${s}",serial_number.ilike."${s}"`);
+        }
       }
 
       query = query.order("created_at", { ascending: false }).range(from, to);
@@ -250,11 +261,14 @@ export async function getAssets(filters: AssetFilters): Promise<AssetsQueryResul
           fallbackQuery = fallbackQuery.eq("is_duplicate_tag", true);
         }
         if (filters.needsAttention) {
-          fallbackQuery = fallbackQuery.or("is_duplicate_tag.eq.true,status.eq.MAINTENANCE,status.eq.MISSING,physical_condition.eq.POOR,physical_condition.eq.DAMAGED,serial_number.is.null,serial_number.eq.''");
+          fallbackQuery = fallbackQuery.or('is_duplicate_tag.eq.true,status.eq.MAINTENANCE,status.eq.MISSING,physical_condition.eq.POOR,physical_condition.eq.DAMAGED,serial_number.is.null,serial_number.eq.""');
         }
         if (filters.search && filters.search.trim()) {
-          const s = `%${filters.search.trim()}%`;
-          fallbackQuery = fallbackQuery.or(`asset_name.ilike.${s},asset_tag.ilike.${s},model.ilike.${s},serial_number.ilike.${s}`);
+          const safeSearch = sanitizePostgrestSearch(filters.search);
+          if (safeSearch) {
+            const s = `%${safeSearch}%`;
+            fallbackQuery = fallbackQuery.or(`asset_name.ilike."${s}",asset_tag.ilike."${s}",model.ilike."${s}",serial_number.ilike."${s}"`);
+          }
         }
 
         fallbackQuery = fallbackQuery.order("created_at", { ascending: false }).range(from, to);
@@ -323,35 +337,56 @@ export async function getAssets(filters: AssetFilters): Promise<AssetsQueryResul
 }
 
 /**
- * Lookup a single asset by id, assetTag, serialNumber, or qrCodeToken.
- * Sanitizes PostgREST filter syntax characters before building `.or()`.
+ * Lookup a single active asset by id, qrCodeToken, assetTag, or serialNumber.
+ * Parses JSON QR payloads first and uses parameterized `.eq()` / `.ilike()` queries (no `.or()` injection).
  */
 export async function findAssetByIdentifier(identifier: string): Promise<AssetDTO | null> {
   const trimmed = identifier.trim();
   if (!trimmed) return null;
 
-  // Strip PostgREST filter-breaking syntax characters (, ( ) ")
-  const safeTerm = trimmed.replace(/[,()"]/g, "");
-  if (!safeTerm) return null;
+  const parsed = parseQRScanInput(trimmed);
+  const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
   if (isSupabaseConfigured()) {
     try {
-      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(safeTerm);
-      const clauses = [
-        ...(isUuid ? [`id.eq.${safeTerm}`] : []),
-        `asset_tag.ilike.${safeTerm}`,
-        `serial_number.ilike.${safeTerm}`,
-        `qr_code_token.eq.${safeTerm}`,
-      ];
+      const selectClause =
+        "*, company:companies (id, code, name), assignedEmployee:employees (id, employee_id, name, email, department)";
 
-      const { data } = await supabase
-        .from("assets")
-        .select("*, company:companies (id, code, name)")
-        .or(clauses.join(","))
-        .limit(1)
-        .maybeSingle();
+      const runLookup = async (column: string, op: "eq" | "ilike", value: string) => {
+        let q = supabase
+          .from("assets_view")
+          .select(selectClause)
+          .eq("is_archived", false);
+        q = op === "eq" ? q.eq(column, value) : q.ilike(column, value);
+        const { data } = await q.limit(1).maybeSingle();
+        return data ? mapRowToAssetDTO(data) : null;
+      };
 
-      return data ? mapRowToAssetDTO(data) : null;
+      if (parsed.assetId && uuidRegex.test(parsed.assetId)) {
+        const hit = await runLookup("id", "eq", parsed.assetId);
+        if (hit) return hit;
+      }
+      if (parsed.qrCodeToken) {
+        const hit = await runLookup("qr_code_token", "eq", parsed.qrCodeToken);
+        if (hit) return hit;
+      }
+      if (parsed.assetTag) {
+        const hit = await runLookup("asset_tag", "ilike", parsed.assetTag);
+        if (hit) return hit;
+      }
+
+      // Plain-text fallback for serial number or raw QR token
+      if (uuidRegex.test(trimmed)) {
+        const hit = await runLookup("id", "eq", trimmed);
+        if (hit) return hit;
+      }
+      const bySerial = await runLookup("serial_number", "ilike", trimmed);
+      if (bySerial) return bySerial;
+
+      const byToken = await runLookup("qr_code_token", "eq", trimmed);
+      if (byToken) return byToken;
+
+      return null;
     } catch (err) {
       console.warn("Remote asset lookup fallback failed:", err);
       return null;
@@ -359,17 +394,23 @@ export async function findAssetByIdentifier(identifier: string): Promise<AssetDT
   }
 
   try {
-    const res = await fetch(`/api/assets?search=${encodeURIComponent(trimmed)}&limit=5`);
+    const searchTerm = parsed.assetTag || parsed.assetId || trimmed;
+    const res = await fetch(`/api/assets?search=${encodeURIComponent(searchTerm)}&limit=10`);
     if (res.ok) {
       const json = await res.json();
       const lower = trimmed.toLowerCase();
+      const tagLower = parsed.assetTag?.toLowerCase();
+      const tokenLower = parsed.qrCodeToken?.toLowerCase();
       const list: AssetDTO[] = json.assets || [];
       return (
         list.find(
           (a) =>
+            (parsed.assetId && a.id === parsed.assetId) ||
             a.id === trimmed ||
+            (tagLower && a.assetTag.toLowerCase() === tagLower) ||
             a.assetTag.toLowerCase() === lower ||
             (a.serialNumber && a.serialNumber.toLowerCase() === lower) ||
+            (tokenLower && a.qrCodeToken && a.qrCodeToken.toLowerCase() === tokenLower) ||
             (a.qrCodeToken && a.qrCodeToken.toLowerCase() === lower)
         ) || null
       );

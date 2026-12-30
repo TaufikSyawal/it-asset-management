@@ -28,6 +28,16 @@ export default function ReconcileModal({
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (isOpen) {
+      setApplyLocationUpdates(true);
+      setApplyConditionUpdates(true);
+      setMarkUnscannedAsMissing(false);
+      setReconciliationNotes("");
+      setError(null);
+    }
+  }, [isOpen, session.id]);
+
+  useEffect(() => {
     if (!isOpen || loading) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
@@ -60,7 +70,12 @@ export default function ReconcileModal({
     try {
       const res = await reconcileStockOpnameSession(
         session.id,
-        reconciliationNotes.trim() || undefined
+        reconciliationNotes.trim() || undefined,
+        {
+          applyLocationUpdates,
+          applyConditionUpdates,
+          markUnscannedAsMissing,
+        }
       );
 
       if (res.error) {

@@ -14,6 +14,7 @@ import { sanitizeExcelRows } from "@/shared/format";
 interface AuditHistoryViewProps {
   currentRole: UserRole;
   companies: CompanyDTO[];
+  onReturnToLanding?: () => void;
 }
 
 function getActionBadge(action: string) {
@@ -70,6 +71,7 @@ function getActionBadge(action: string) {
 export default function AuditHistoryView({
   currentRole,
   companies,
+  onReturnToLanding,
 }: AuditHistoryViewProps) {
   const permissions = ROLE_PERMISSIONS[currentRole];
   const [logs, setLogs] = useState<any[]>([]);
@@ -100,7 +102,7 @@ export default function AuditHistoryView({
       <AccessDeniedView
         requestedModule="Audit History Trail"
         currentRole={currentRole}
-        onReturnToLanding={() => {}}
+        onReturnToLanding={onReturnToLanding || (() => {})}
       />
     );
   }
@@ -129,6 +131,7 @@ export default function AuditHistoryView({
   });
 
   const exportExcel = () => {
+    if (!permissions.canExportAssets) return;
     const rows = filteredLogs.map((l) => ({
       Timestamp: new Date(l.created_at).toLocaleString(),
       Action: l.action,
@@ -169,14 +172,16 @@ export default function AuditHistoryView({
           <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
         </button>
 
-        <button
-          type="button"
-          onClick={exportExcel}
-          className="inline-flex items-center gap-1.5 h-8 px-3 bg-[#5B0017] hover:bg-[#881237] text-white rounded-md text-[13px] font-medium transition-colors"
-        >
-          <FileSpreadsheet className="w-4 h-4" />
-          <span>Export audit trail (.xlsx)</span>
-        </button>
+        {permissions.canExportAssets && (
+          <button
+            type="button"
+            onClick={exportExcel}
+            className="inline-flex items-center gap-1.5 h-8 px-3 bg-[#5B0017] hover:bg-[#881237] text-white rounded-md text-[13px] font-medium transition-colors"
+          >
+            <FileSpreadsheet className="w-4 h-4" />
+            <span>Export audit trail (.xlsx)</span>
+          </button>
+        )}
       </div>
 
       {/* Unified Audit Trail Table Card */}

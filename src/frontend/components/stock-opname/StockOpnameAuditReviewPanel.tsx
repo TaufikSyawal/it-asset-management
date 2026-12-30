@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { PhysicalCondition } from "@/shared/types";
+import { PhysicalCondition, EmployeeDTO } from "@/shared/types";
 import {
   CheckCircle2,
   Camera,
@@ -23,6 +23,7 @@ interface StockOpnameAuditReviewPanelProps {
   auditSuccessConfirmation: ConfirmedAuditState | null;
   sessionNumber: string;
   auditorName: string;
+  employees?: EmployeeDTO[];
   isConfirming: boolean;
   onChangePending: React.Dispatch<React.SetStateAction<PendingAuditState | null>>;
   onConfirm: () => void;
@@ -36,6 +37,7 @@ export default function StockOpnameAuditReviewPanel({
   auditSuccessConfirmation,
   sessionNumber,
   auditorName,
+  employees = [],
   isConfirming,
   onChangePending,
   onConfirm,
@@ -264,10 +266,56 @@ export default function StockOpnameAuditReviewPanel({
             </div>
           </div>
 
-          <div className="space-y-1.5">
-            <label className="text-xs font-medium text-[#171717]">
-              Auditor field notes <span className="text-[#737373] font-normal">(optional)</span>
-            </label>
+            <div className="p-4 bg-white rounded-md border border-[#E5E5E5] space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs font-semibold text-[#171717] flex items-center gap-1.5">
+                  <User className="w-3.5 h-3.5 text-[#737373]" />
+                  <span>Observed custodian</span>
+                </label>
+                <span className="text-xs text-[#525252]">
+                  Expected: <strong className="text-[#171717]">{pendingAudit.expectedEmployeeName || "Unassigned"}</strong>
+                </span>
+              </div>
+              <Select
+                value={pendingAudit.actualEmployeeId ?? "__UNASSIGNED__"}
+                onValueChange={(val) => {
+                  const nextEmpId = val === "__UNASSIGNED__" ? null : val;
+                  onChangePending((prev) =>
+                    prev
+                      ? {
+                          ...prev,
+                          actualEmployeeId: nextEmpId,
+                          hasUserMismatch:
+                            Boolean(nextEmpId) &&
+                            nextEmpId !== (prev.expectedEmployeeId || null),
+                        }
+                      : null
+                  );
+                }}
+                aria-label="Observed custodian"
+                className="w-full"
+                options={[
+                  { value: "__UNASSIGNED__", label: "Unassigned / Pool" },
+                  ...employees
+                    .filter((e) => e.status !== "INACTIVE" || e.id === pendingAudit.expectedEmployeeId)
+                    .map((e) => ({
+                      value: e.id,
+                      label: `${e.name} (${e.employeeId})`,
+                    })),
+                ]}
+              />
+              {pendingAudit.hasUserMismatch && (
+                <p className="text-xs text-[#92400E] bg-[#FEF3C7] px-2.5 py-1.5 rounded flex items-center gap-1.5">
+                  <AlertTriangle className="w-3.5 h-3.5 text-[#B45309] shrink-0" />
+                  <span>Custodian differs from snapshot. Will record as assignee discrepancy.</span>
+                </p>
+              )}
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-[#171717]">
+                Auditor field notes <span className="text-[#737373] font-normal">(optional)</span>
+              </label>
             <input
               type="text"
               value={pendingAudit.actualNotes}

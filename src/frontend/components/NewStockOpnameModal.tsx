@@ -99,6 +99,7 @@ export default function NewStockOpnameModal({
         companyId,
         locationScope,
         categoryScope,
+        conductedBy: conductedBy.trim() || undefined,
         notes: notes.trim() || undefined,
       });
 
