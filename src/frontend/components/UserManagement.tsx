@@ -17,6 +17,7 @@ import {
   approveUser,
   rejectUser,
   resetUserPassword,
+  toggleUserStatus,
 } from "@/frontend/services/userManagementService";
 import {
   Users,
@@ -145,7 +146,7 @@ export default function UserManagement({
     (u) => u.isActive && u.approvalStatus === "APPROVED"
   ).length;
   const activeSuperAdminCount = users.filter(
-    (u) => u.role === "SUPER_ADMIN" && u.isActive
+    (u) => u.role === "SUPER_ADMIN" && u.isActive && u.approvalStatus === "APPROVED"
   ).length;
 
   const filteredUsers = users.filter((u) => {
@@ -168,9 +169,9 @@ export default function UserManagement({
     if (!search.trim()) return true;
     const q = search.trim().toLowerCase();
     return (
-      u.name.toLowerCase().includes(q) ||
-      u.email.toLowerCase().includes(q) ||
-      u.role.toLowerCase().includes(q)
+      (u.name || "").toLowerCase().includes(q) ||
+      (u.email || "").toLowerCase().includes(q) ||
+      (u.role || "").toLowerCase().includes(q)
     );
   });
 
@@ -251,11 +252,7 @@ export default function UserManagement({
       } else if (kind === "toggle_active") {
         const isDeactivating = user.isActive;
         const actionText = isDeactivating ? "deactivate" : "activate";
-        const res = await updateUserProfile(
-          user.id,
-          { isActive: !user.isActive },
-          currentUser?.id
-        );
+        const res = await toggleUserStatus(user.id, !user.isActive, currentUser?.id);
         if (!res.success) {
           throw new Error(res.error || `Failed to ${actionText} user.`);
         }
@@ -811,9 +808,7 @@ export default function UserManagement({
               className="min-w-[145px]"
               options={[
                 { value: "ALL", label: `All statuses (${users.length})` },
-                ...(pendingCount > 0
-                  ? [{ value: "PENDING", label: `Pending (${pendingCount})` }]
-                  : []),
+                { value: "PENDING", label: `Pending (${pendingCount})` },
                 { value: "ACTIVE", label: "Active" },
                 { value: "DEACTIVATED", label: "Deactivated" },
                 { value: "REJECTED", label: "Rejected" },

@@ -43,6 +43,8 @@ export async function getUsers(): Promise<UserProfileDTO[]> {
         role,
         all_companies,
         allowed_companies,
+        is_active,
+        approval_status,
         employee_id,
         created_at,
         updated_at,
@@ -192,7 +194,10 @@ export async function updateUserProfile(
       .eq("id", userId);
 
     if (updateError) {
-      if (updateError.message.includes("is_active") || updateError.message.includes("approval_status")) {
+      if (
+        updateError.code === "42703" &&
+        (updateError.message.includes("is_active") || updateError.message.includes("approval_status"))
+      ) {
         delete payload.is_active;
         delete payload.approval_status;
         const { error: retryError } = await supabase
@@ -424,24 +429,26 @@ export async function toggleUserStatus(
   isActive: boolean,
   currentUserId?: string
 ): Promise<{ success: boolean; error?: string | null }> {
-  try {
-    const { data: edgeRes, error: edgeErr } = await invokeAdminOps({
-      body: {
-        action: "toggle_user_status",
-        userId,
-        isActive,
-      },
-    });
+  if (isSupabaseConfigured()) {
+    try {
+      const { data: edgeRes, error: edgeErr } = await invokeAdminOps({
+        body: {
+          action: "toggle_user_status",
+          userId,
+          isActive,
+        },
+      });
 
-    if (edgeErr || !edgeRes || edgeRes.error) {
-      const errMsg = edgeRes?.error || edgeErr?.message;
-      // If error indicates last Super Admin protection, abort immediately
-      if (errMsg && errMsg.toLowerCase().includes("super admin")) {
+      if (edgeErr || !edgeRes || edgeRes.error) {
+        const errMsg = edgeRes?.error || edgeErr?.message || "Failed to update authentication ban status.";
         return { success: false, error: errMsg };
       }
+    } catch (err: any) {
+      return {
+        success: false,
+        error: err.message || "Failed to update authentication ban status.",
+      };
     }
-  } catch (err: any) {
-    console.warn("Edge function status sync note:", err.message);
   }
 
   return updateUserProfile(userId, { isActive }, currentUserId);

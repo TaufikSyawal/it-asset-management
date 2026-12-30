@@ -20,6 +20,7 @@ export default function UserRoleHistoryModal({
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
+    setRoleHistory([]);
     if (!isOpen || !user) return;
     let cancelled = false;
     setLoading(true);

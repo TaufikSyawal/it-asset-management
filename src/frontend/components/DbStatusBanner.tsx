@@ -1,79 +1,31 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { AlertTriangle, CheckCircle2, Cloud, Database, Terminal, ExternalLink } from "lucide-react";
-import { Icon } from "@/frontend/components/ui/Icon";
+import { AlertTriangle, ExternalLink } from "lucide-react";
 import { checkDatabaseHealth, type DatabaseHealthStatus } from "@/frontend/services/healthService";
 
-export default function DbStatusBanner({ onRefresh }: { onRefresh?: () => void }) {
+export default function DbStatusBanner(_props: { onRefresh?: () => void }) {
   const [health, setHealth] = useState<DatabaseHealthStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [dismissed, setDismissed] = useState(false);
 
-  const checkHealth = async () => {
-    setLoading(true);
-    try {
-      const result = await checkDatabaseHealth();
-      setHealth(result);
-    } finally {
-      setLoading(false);
-    }
-  };
-
   useEffect(() => {
-    checkHealth();
+    let active = true;
+    setLoading(true);
+    checkDatabaseHealth()
+      .then((result) => {
+        if (active) setHealth(result);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
-  if (loading && !health) return null;
-
-  // Supabase operational state
-  if (health?.connected && health.type === "supabase") {
-    return (
-      <div className="bg-emerald-50 border-b border-emerald-200 px-4 py-1 text-xs text-emerald-800 flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <span className="flex h-2 w-2 rounded-full bg-emerald-500" />
-          <span className="font-semibold">Supabase Cloud Connected</span>
-          <span className="text-emerald-500">•</span>
-          <span className="text-emerald-700">Managed PostgreSQL & Private Storage Active</span>
-        </div>
-        <button
-          onClick={() => {
-            checkHealth();
-            if (onRefresh) onRefresh();
-          }}
-          className="text-emerald-700 hover:text-emerald-900 flex items-center gap-1 font-medium text-xs transition-colors"
-          title="Verify Supabase live connection"
-        >
-          <Icon name="refresh-cw" size="xs" decorative /> Sync Status
-        </button>
-      </div>
-    );
-  }
-
-  // Local development operational state
-  if (health?.connected && health.type === "local") {
-    return (
-      <div className="bg-slate-100 border-b border-slate-200 px-4 py-1 text-xs text-slate-700 flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <span className="flex h-2 w-2 rounded-full bg-emerald-500" />
-          <span className="font-medium text-slate-800">Local Development Database Active</span>
-          <span className="text-slate-400">•</span>
-          <span className="text-slate-600">PostgreSQL 16 via Prisma ORM</span>
-        </div>
-        <button
-          onClick={() => {
-            checkHealth();
-            if (onRefresh) onRefresh();
-          }}
-          className="text-slate-600 hover:text-slate-900 flex items-center gap-1 font-medium text-xs transition-colors"
-        >
-          <Icon name="refresh-cw" size="xs" decorative /> Re-check
-        </button>
-      </div>
-    );
-  }
-
-  if (dismissed) return null;
+  // Hide top bar when database is healthy (details remain available in System Settings)
+  if (loading || health?.connected || dismissed) return null;
 
   // Supabase paused notification
   if (health?.type === "supabase" && health.isPaused) {

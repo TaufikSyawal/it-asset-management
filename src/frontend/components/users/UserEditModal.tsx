@@ -8,7 +8,7 @@ import {
   EmployeeDTO,
   ApprovalStatus,
 } from "@/shared/types";
-import { updateUserProfile } from "@/frontend/services/userManagementService";
+import { updateUserProfile, toggleUserStatus } from "@/frontend/services/userManagementService";
 import {
   ShieldCheck,
   AlertCircle,
@@ -92,6 +92,9 @@ export default function UserEditModal({
 
     setSaving(true);
     try {
+      const nextIsActive = approvalStatus === "REJECTED" ? false : isActive;
+      const isStatusChanged = nextIsActive !== user.isActive;
+
       const res = await updateUserProfile(
         user.id,
         {
@@ -100,7 +103,7 @@ export default function UserEditModal({
           allCompanies,
           allowedCompanies: allCompanies ? [] : allowedCompanies,
           employeeId: employeeId || null,
-          isActive: approvalStatus === "REJECTED" ? false : isActive,
+          ...(isStatusChanged ? {} : { isActive: nextIsActive }),
           approvalStatus,
         },
         currentUserId
@@ -108,6 +111,13 @@ export default function UserEditModal({
 
       if (!res.success) {
         throw new Error(res.error || "Failed to update profile.");
+      }
+
+      if (isStatusChanged) {
+        const statusRes = await toggleUserStatus(user.id, nextIsActive, currentUserId);
+        if (!statusRes.success) {
+          throw new Error(statusRes.error || "Failed to update account status.");
+        }
       }
 
       await onSaved(`User profile for ${user.email} updated successfully.`);
