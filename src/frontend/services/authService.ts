@@ -226,7 +226,10 @@ export async function updateCurrentPassword(
   }
 
   if (!isSupabaseConfigured()) {
-    return { success: true };
+    return {
+      success: false,
+      error: "Password updates require cloud authentication (Supabase) mode.",
+    };
   }
 
   try {

@@ -50,15 +50,18 @@ export default function ProfileView({
   const [passwordError, setPasswordError] = useState<string | null>(null);
 
   // Find linked employee record if any
+  const userEmail = currentUser?.email?.trim().toLowerCase();
   const linkedEmployee = currentUser?.employeeId
     ? employees.find(
         (e) =>
           e.id === currentUser.employeeId ||
           e.employeeId === currentUser.employeeId
       )
-    : employees.find(
-        (e) => e.email?.toLowerCase() === currentUser?.email.toLowerCase()
-      );
+    : userEmail
+      ? employees.find(
+          (e) => !!e.email && e.email.trim().toLowerCase() === userEmail
+        )
+      : undefined;
 
   const initials = (currentUser?.name || currentUser?.email || "U")
     .slice(0, 2)

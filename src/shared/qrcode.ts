@@ -78,14 +78,29 @@ export function parseQRScanInput(raw: string): {
   // 1. Try JSON payload
   if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
     try {
-      const parsed = JSON.parse(trimmed) as QRCodePayload;
-      if (parsed.id || parsed.tag || parsed.tok) {
-        return {
-          assetId: parsed.id,
-          assetTag: parsed.tag,
-          qrCodeToken: parsed.tok,
-          isRawString: false,
-        };
+      const parsed = JSON.parse(trimmed) as Record<string, unknown>;
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        const assetId =
+          typeof parsed.id === "string" && parsed.id.trim()
+            ? parsed.id.trim()
+            : undefined;
+        const assetTag =
+          typeof parsed.tag === "string" && parsed.tag.trim()
+            ? parsed.tag.trim()
+            : undefined;
+        const qrCodeToken =
+          typeof parsed.tok === "string" && parsed.tok.trim()
+            ? parsed.tok.trim()
+            : undefined;
+        if (assetId || assetTag || qrCodeToken) {
+          return {
+            assetId,
+            assetTag,
+            qrCodeToken,
+            isRawString: false,
+          };
+        }
+        return { isRawString: false };
       }
     } catch {
       // not valid JSON, proceed to other checks
@@ -129,9 +144,12 @@ export function parseQRScanInput(raw: string): {
     };
   }
 
-  // 4. Raw CUID or Asset Tag
+  // 4. Raw CUID / ast_ ID or Asset Tag
+  const looksLikeId =
+    (trimmed.length >= 24 && trimmed.startsWith("c")) ||
+    trimmed.startsWith("ast_");
   return {
-    assetId: trimmed.length >= 24 && trimmed.startsWith("c") ? trimmed : undefined,
+    assetId: looksLikeId ? trimmed : undefined,
     assetTag: trimmed,
     isRawString: true,
   };

@@ -32,7 +32,7 @@ const rollbackSql = fs.readFileSync(
   "utf-8"
 );
 const serviceCode = fs.readFileSync(
-  path.resolve("src/services/userManagementService.ts"),
+  path.resolve("src/frontend/services/userManagementService.ts"),
   "utf-8"
 );
 const edgeCode = fs.readFileSync(
@@ -40,7 +40,7 @@ const edgeCode = fs.readFileSync(
   "utf-8"
 );
 const authCode = fs.readFileSync(
-  path.resolve("src/services/authService.ts"),
+  path.resolve("src/frontend/services/authService.ts"),
   "utf-8"
 );
 

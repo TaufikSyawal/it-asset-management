@@ -2,7 +2,26 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/backend/prisma";
 import { getSession } from "@/backend/auth";
 import { ROLE_PERMISSIONS, sanitizeAssetForRole } from "@/shared/permissions";
-import { StockOpnameItemDTO, StockOpnameSessionDTO, StockOpnameSessionStats } from "@/shared/types";
+import { StockOpnameItemDTO, StockOpnameSessionDTO, StockOpnameSessionStats, UserSession } from "@/shared/types";
+
+async function canAccessCompany(userSession: UserSession, companyId: string | null): Promise<boolean> {
+  if (userSession.allCompanies === true) return true;
+  const scopedTokens = [
+    ...(userSession.allowedCompanies || []),
+    ...(userSession.companyId ? [userSession.companyId] : []),
+  ].filter(Boolean);
+  if (scopedTokens.length === 0) {
+    return userSession.allCompanies !== false;
+  }
+  if (!companyId) return false;
+  const companies = await prisma.company.findMany({
+    where: {
+      OR: [{ id: { in: scopedTokens } }, { code: { in: scopedTokens } }],
+    },
+    select: { id: true },
+  });
+  return companies.some((c) => c.id === companyId);
+}
 
 export async function GET(
   request: Request,
@@ -40,6 +59,10 @@ export async function GET(
 
     if (!sessionRecord) {
       return NextResponse.json({ error: "Stock Opname session not found" }, { status: 404 });
+    }
+
+    if (!(await canAccessCompany(userSession, sessionRecord.companyId))) {
+      return NextResponse.json({ error: "Forbidden: Session is outside your company scope" }, { status: 403 });
     }
 
     // Also fetch employees for resolving expectedEmployee and actualEmployee IDs
@@ -92,11 +115,11 @@ export async function GET(
     // Compute live audit statistics
     const totalExpected = sessionRecord.items.filter((it) => !it.isUnexpected).length;
     const scannedCount = sessionRecord.items.filter((it) => !it.isUnexpected && it.scannedAt !== null).length;
-    const verifiedCount = sessionRecord.items.filter((it) => it.verificationStatus === "VERIFIED").length;
-    const locationMismatchCount = sessionRecord.items.filter((it) => it.verificationStatus === "MISMATCH_LOCATION").length;
-    const userMismatchCount = sessionRecord.items.filter((it) => it.verificationStatus === "MISMATCH_USER").length;
+    const verifiedCount = sessionRecord.items.filter((it) => !it.isUnexpected && it.verificationStatus === "VERIFIED").length;
+    const locationMismatchCount = sessionRecord.items.filter((it) => !it.isUnexpected && it.verificationStatus === "MISMATCH_LOCATION").length;
+    const userMismatchCount = sessionRecord.items.filter((it) => !it.isUnexpected && it.verificationStatus === "MISMATCH_USER").length;
     const missingCount = sessionRecord.items.filter(
-      (it) => it.verificationStatus === "MISSING" || (sessionRecord.status === "COMPLETED" && it.verificationStatus === "PENDING")
+      (it) => !it.isUnexpected && (it.verificationStatus === "MISSING" || (sessionRecord.status === "COMPLETED" && it.verificationStatus === "PENDING"))
     ).length;
     const unexpectedCount = sessionRecord.items.filter((it) => it.isUnexpected).length;
     const duplicateScansCount = sessionRecord.items.reduce(
@@ -167,6 +190,10 @@ export async function DELETE(
 
     if (!existing) {
       return NextResponse.json({ error: "Session not found" }, { status: 404 });
+    }
+
+    if (!(await canAccessCompany(userSession, existing.companyId))) {
+      return NextResponse.json({ error: "Forbidden: Session is outside your company scope" }, { status: 403 });
     }
 
     if (existing.status === "COMPLETED") {

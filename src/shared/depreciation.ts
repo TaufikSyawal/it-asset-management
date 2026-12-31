@@ -19,8 +19,11 @@ export function calculateMonthlyDepreciation(asset: DepreciationInput): number {
   }
 
   const cost = Number(asset.purchaseCost) || 0;
-  const months = Number(asset.usefulLifeMonths) || 36;
-  if (cost <= 0 || months <= 0) return 0;
+  const months =
+    asset.usefulLifeMonths === null || asset.usefulLifeMonths === undefined
+      ? 36
+      : Number(asset.usefulLifeMonths);
+  if (cost <= 0 || Number.isNaN(months) || months <= 0) return 0;
 
   const hasNbv = asset.netBookValue !== undefined && asset.netBookValue !== null;
   const nbv = hasNbv ? Number(asset.netBookValue) || 0 : cost;

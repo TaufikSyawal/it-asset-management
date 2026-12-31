@@ -6,6 +6,24 @@ const apiDir = path.resolve("src/app/api");
 const tempDir = path.resolve("src/app/_api");
 
 let moved = false;
+let restored = false;
+
+function restoreApiDir() {
+  if (restored) return;
+  restored = true;
+  if (moved && fs.existsSync(tempDir) && !fs.existsSync(apiDir)) {
+    fs.renameSync(tempDir, apiDir);
+  }
+}
+
+for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"]) {
+  process.on(sig, () => {
+    restoreApiDir();
+    process.exit(1);
+  });
+}
+process.on("exit", restoreApiDir);
+
 try {
   if (fs.existsSync(apiDir)) {
     fs.renameSync(apiDir, tempDir);
@@ -22,8 +40,5 @@ try {
   });
   console.log("Static export build completed successfully! Output generated in out/");
 } finally {
-  if (moved && fs.existsSync(tempDir)) {
-    fs.renameSync(tempDir, apiDir);
-  }
+  restoreApiDir();
 }
-

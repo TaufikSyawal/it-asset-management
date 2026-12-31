@@ -29,11 +29,13 @@ import { Icon } from "@/frontend/components/ui/Icon";
 interface CompanyManagementViewProps {
   currentRole: UserRole;
   onRefreshMetadata?: () => void;
+  onReturnToLanding?: () => void;
 }
 
 export default function CompanyManagementView({
   currentRole,
   onRefreshMetadata,
+  onReturnToLanding,
 }: CompanyManagementViewProps) {
   const permissions = ROLE_PERMISSIONS[currentRole];
   const toast = useToast();
@@ -111,7 +113,7 @@ export default function CompanyManagementView({
       <AccessDeniedView
         requestedModule="Company Management"
         currentRole={currentRole}
-        onReturnToLanding={() => {}}
+        onReturnToLanding={onReturnToLanding || (() => {})}
       />
     );
   }

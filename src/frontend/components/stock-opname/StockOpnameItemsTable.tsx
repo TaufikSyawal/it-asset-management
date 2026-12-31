@@ -30,7 +30,12 @@ export default function StockOpnameItemsTable({
   }, [sessionId]);
 
   const filteredItems = items.filter((item) => {
-    if (itemTab === "VERIFIED" && item.verificationStatus !== "VERIFIED") return false;
+    if (
+      itemTab === "VERIFIED" &&
+      (item.isUnexpected || item.verificationStatus !== "VERIFIED")
+    ) {
+      return false;
+    }
     if (itemTab === "LOCATION_MISMATCH" && item.verificationStatus !== "MISMATCH_LOCATION")
       return false;
     if (itemTab === "USER_MISMATCH" && item.verificationStatus !== "MISMATCH_USER") return false;
@@ -223,17 +228,33 @@ export default function StockOpnameItemsTable({
                     </td>
 
                     <td className="py-3 px-3 text-[13px] whitespace-nowrap">
-                      <div className="text-[#171717]">
-                        {item.asset.assignedEmployee?.name || (
-                          <span className="text-[#737373]">Unassigned</span>
-                        )}
-                      </div>
-                      {item.actualEmployee &&
-                        item.actualEmployee.name !== item.asset.assignedEmployee?.name && (
-                          <div className="text-[11px] text-[#B45309]">
-                            Found: {item.actualEmployee.name}
-                          </div>
-                        )}
+                      {(() => {
+                        const expectedName =
+                          item.expectedEmployee?.name ||
+                          item.asset.assignedEmployee?.name ||
+                          null;
+                        const actualName = item.actualEmployee?.name || null;
+                        const showFoundMismatch =
+                          Boolean(item.scannedAt) &&
+                          ((actualName && actualName !== expectedName) ||
+                            (!actualName &&
+                              item.verificationStatus === "MISMATCH_USER"));
+
+                        return (
+                          <>
+                            <div className="text-[#171717]">
+                              {expectedName || (
+                                <span className="text-[#737373]">Unassigned</span>
+                              )}
+                            </div>
+                            {showFoundMismatch && (
+                              <div className="text-[11px] text-[#B45309]">
+                                Found: {actualName || "Unassigned"}
+                              </div>
+                            )}
+                          </>
+                        );
+                      })()}
                     </td>
 
                     <td className="py-3 px-3 whitespace-nowrap">
@@ -250,7 +271,12 @@ export default function StockOpnameItemsTable({
                     </td>
 
                     <td className="py-3 px-3 whitespace-nowrap">
-                      {isVerified ? (
+                      {item.isUnexpected || item.verificationStatus === "UNREGISTERED" ? (
+                        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#3C61BE] bg-[#EEF2FC] px-2 py-0.5 rounded-full">
+                          <span className="w-1.5 h-1.5 rounded-full bg-[#3C61BE]" />
+                          Unexpected
+                        </span>
+                      ) : isVerified ? (
                         <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#097350] bg-[#EBF9F4] px-2 py-0.5 rounded-full">
                           <span className="w-1.5 h-1.5 rounded-full bg-[#1BB17D]" />
                           Verified
@@ -264,11 +290,6 @@ export default function StockOpnameItemsTable({
                         <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#92400E] bg-[#FEF3C7] px-2 py-0.5 rounded-full">
                           <span className="w-1.5 h-1.5 rounded-full bg-[#B45309]" />
                           Assignee diff
-                        </span>
-                      ) : item.isUnexpected ? (
-                        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#3C61BE] bg-[#EEF2FC] px-2 py-0.5 rounded-full">
-                          <span className="w-1.5 h-1.5 rounded-full bg-[#3C61BE]" />
-                          Unexpected
                         </span>
                       ) : isMissing ? (
                         <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#930012] bg-[#FFEDEB] px-2 py-0.5 rounded-full">

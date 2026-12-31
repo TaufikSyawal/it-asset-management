@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { signIn, signUp, requestPasswordReset, setNewPassword } from "@/frontend/services/authService";
 import { getAuthLinkType } from "@/frontend/services/authService";
 import { UserSession } from "@/shared/types";
@@ -33,6 +33,16 @@ export default function AuthModal({ isOpen, onSuccess }: AuthModalProps) {
   const [infoMessage, setInfoMessage] = useState<string | null>(null);
   const [cooldown, setCooldown] = useState(false);
 
+  // Clear sensitive password fields whenever modal opens or closes
+  useEffect(() => {
+    setPassword("");
+    setConfirmPassword("");
+    if (!isOpen) {
+      setError(null);
+      setInfoMessage(null);
+    }
+  }, [isOpen]);
+
   if (!isOpen) return null;
 
   const resetForm = () => {
@@ -62,6 +72,8 @@ export default function AuthModal({ isOpen, onSuccess }: AuthModalProps) {
         setCooldown(true);
         setTimeout(() => setCooldown(false), 2000);
       } else {
+        setPassword("");
+        setConfirmPassword("");
         onSuccess(res.user);
       }
     } catch (err: any) {
@@ -111,6 +123,8 @@ export default function AuthModal({ isOpen, onSuccess }: AuthModalProps) {
         setCooldown(true);
         setTimeout(() => setCooldown(false), 2500);
       } else {
+        setPassword("");
+        setConfirmPassword("");
         setInfoMessage(res.message || "Registration submitted successfully!");
         setMode("REGISTRATION_SUCCESS");
       }
@@ -596,7 +610,7 @@ export default function AuthModal({ isOpen, onSuccess }: AuthModalProps) {
                   <div className="w-5 h-5 rounded-full bg-brand-100 text-brand-700 flex items-center justify-center shrink-0 font-bold text-[10px] mt-0.5">
                     2
                   </div>
-                  <span>Your organization's Super Admin will review and approve your corporate access.</span>
+                  <span>Your organization&apos;s Super Admin will review and approve your corporate access.</span>
                 </div>
               </div>
 

@@ -111,10 +111,10 @@ function generateAssetQRPayload(asset) {
   return JSON.stringify(payload);
 }
 
-const scannerCodePath = path.resolve("src/components/QRCameraScanner.tsx");
+const scannerCodePath = path.resolve("src/frontend/components/QRCameraScanner.tsx");
 const scannerCode = fs.readFileSync(scannerCodePath, "utf-8");
 
-const stockOpnameViewPath = path.resolve("src/components/views/StockOpnameView.tsx");
+const stockOpnameViewPath = path.resolve("src/frontend/components/views/StockOpnameView.tsx");
 const stockOpnameCode = fs.readFileSync(stockOpnameViewPath, "utf-8");
 
 // -------------------------------------------------------------

@@ -41,6 +41,8 @@ interface StockOpnameViewProps {
   employees?: EmployeeDTO[];
   currentRole: UserRole;
   currentUserName?: string;
+  selectedCompanyId?: string;
+  onDataMutated?: () => void;
   onViewDetails: (asset: AssetDTO) => void;
   onOpenLabelModal: (assets: AssetDTO[]) => void;
 }
@@ -51,6 +53,8 @@ export default function StockOpnameView({
   employees = [],
   currentRole,
   currentUserName = "IT Auditor",
+  selectedCompanyId,
+  onDataMutated,
   onViewDetails,
   onOpenLabelModal,
 }: StockOpnameViewProps) {
@@ -126,14 +130,18 @@ export default function StockOpnameView({
   const fetchSessions = useCallback(async () => {
     setLoadingSessions(true);
     try {
-      const list = await getStockOpnameSessions();
+      const companyFilter =
+        selectedCompanyId && selectedCompanyId !== "ALL"
+          ? selectedCompanyId
+          : undefined;
+      const list = await getStockOpnameSessions(companyFilter);
       setSessions(list || []);
     } catch (err) {
       console.error("Error loading Stock Opname sessions:", err);
     } finally {
       setLoadingSessions(false);
     }
-  }, []);
+  }, [selectedCompanyId]);
 
   // Fetch single active session detail
   const fetchActiveSession = useCallback(async (id: string) => {
@@ -387,7 +395,7 @@ export default function StockOpnameView({
               expectedCondition: confirmed.expectedCondition,
               scannedAt: nowIso,
               scannedBy: currentUserName,
-              verificationStatus: "VERIFIED",
+              verificationStatus: "UNREGISTERED",
               actualLocation: confirmed.actualLocation,
               actualCondition: confirmed.actualCondition,
               actualEmployeeId: confirmed.actualEmployeeId,
@@ -780,6 +788,7 @@ export default function StockOpnameView({
           onSuccess={() => {
             fetchActiveSession(activeSession.id);
             fetchSessions();
+            onDataMutated?.();
           }}
         />
       </div>
@@ -812,6 +821,7 @@ export default function StockOpnameView({
         companies={companies}
         assets={assets}
         currentUserName={currentUserName}
+        defaultCompanyId={selectedCompanyId}
         onSuccess={() => {
           fetchSessions();
         }}

@@ -1,16 +1,36 @@
 #!/usr/bin/env bash
 # ==============================================================================
 # SECURE PRODUCTION BACKUP SCRIPT (OUTSIDE GIT REPOSITORY)
-# Project: Enterprise IT Asset Management System (ITAMS)
-# Remote Supabase Project: dhwtybzvkhcsqzrtgohn (Tokyo)
-# Target Storage: ~/.itams_backups/ (External to Git, Local Encrypted Storage)
 # ==============================================================================
 
 set -euo pipefail
+umask 077
+
+PG_DUMP_BIN="${PG_DUMP_BIN:-$(command -v pg_dump || true)}"
+if [ -z "${PG_DUMP_BIN}" ]; then
+  echo "ERROR: pg_dump binary not found in PATH (set PG_DUMP_BIN if needed)." >&2
+  exit 1
+fi
+
+if [ -z "${DB_URL:-}" ] && [ "${ALLOW_LOCAL_BACKUP:-false}" != "true" ]; then
+  echo "ERROR: DB_URL is required for production backup. Set ALLOW_LOCAL_BACKUP=true only for local testing." >&2
+  exit 1
+fi
 
 TIMESTAMP=$(date +%Y%m%d_%H%M%S)
 BACKUP_ROOT="${HOME}/.itams_backups"
+TEMP_DIR="${BACKUP_ROOT}/.tmp_itams_prod_backup_${TIMESTAMP}_$$"
 BACKUP_DIR="${BACKUP_ROOT}/itams_prod_backup_${TIMESTAMP}"
+
+cleanup() {
+  if [ -d "${TEMP_DIR}" ]; then
+    rm -rf "${TEMP_DIR}"
+  fi
+}
+trap cleanup EXIT
+
+mkdir -p "${BACKUP_ROOT}" "${TEMP_DIR}"
+chmod 700 "${BACKUP_ROOT}" "${TEMP_DIR}"
 
 echo "================================================================="
 echo "   ITAMS SECURE PRODUCTION BACKUP PROCEDURE"
@@ -18,50 +38,34 @@ echo "   Timestamp: ${TIMESTAMP}"
 echo "   Destination: ${BACKUP_DIR}"
 echo "================================================================="
 
-# 1. Create secure directory with strict permissions (0700: user-only access)
-mkdir -p "${BACKUP_DIR}"
-chmod 700 "${BACKUP_ROOT}" "${BACKUP_DIR}"
-echo "✓ Secure backup directory initialized."
-
-# 2. Database Backup (Schema + Public Data + Roles)
-echo "--- 1. Performing Database Backup ---"
 if [ -n "${DB_URL:-}" ]; then
-  echo "Executing direct pg_dump using provided DB_URL..."
-  /opt/homebrew/bin/pg_dump "${DB_URL}" --schema=public -F p -f "${BACKUP_DIR}/itams_public_schema_${TIMESTAMP}.sql"
-  /opt/homebrew/bin/pg_dump "${DB_URL}" --schema=public --data-only -F p -f "${BACKUP_DIR}/itams_public_data_${TIMESTAMP}.sql"
-  echo "✓ Remote pg_dump completed successfully."
+  export PGCONNINFO="${DB_URL}"
+  "${PG_DUMP_BIN}" --dbname="${DB_URL}" --schema=public --schema=auth --schema=storage --schema-only -F p -f "${TEMP_DIR}/itams_schema_${TIMESTAMP}.sql"
+  "${PG_DUMP_BIN}" --dbname="${DB_URL}" --schema=public --schema=auth --schema=storage --data-only -F p -f "${TEMP_DIR}/itams_data_${TIMESTAMP}.sql"
 else
-  echo "DB_URL environment variable not provided for remote direct connection."
-  echo "Backing up local verified environment (itams_test) with pg_dump..."
-  /opt/homebrew/bin/pg_dump -h /tmp -d itams_test --schema=public -F p -f "${BACKUP_DIR}/itams_local_schema_${TIMESTAMP}.sql" || true
-  /opt/homebrew/bin/pg_dump -h /tmp -d itams_test --schema=public --data-only -F p -f "${BACKUP_DIR}/itams_local_data_${TIMESTAMP}.sql" || true
-  echo "✓ Local environment backup generated in ${BACKUP_DIR}."
-  echo "For Remote Production Supabase db dump without Docker, execute:"
-  echo "  export DB_URL='postgresql://postgres.[project-ref]:[db-password]@aws-0-ap-northeast-1.pooler.supabase.com:6543/postgres'"
-  echo "  ./scripts/backup-production-secure.sh"
+  LOCAL_DB="${LOCAL_DB_NAME:-itams_test}"
+  "${PG_DUMP_BIN}" -h /tmp -d "${LOCAL_DB}" --schema=public --schema-only -F p -f "${TEMP_DIR}/itams_schema_${TIMESTAMP}.sql"
+  "${PG_DUMP_BIN}" -h /tmp -d "${LOCAL_DB}" --schema=public --data-only -F p -f "${TEMP_DIR}/itams_data_${TIMESTAMP}.sql"
 fi
 
-# 3. Storage Photo Metadata & Inventory Documentation
-echo "--- 2. Documenting Backup Metadata ---"
-cat <<EOF > "${BACKUP_DIR}/BACKUP_METADATA.json"
+if [ ! -s "${TEMP_DIR}/itams_schema_${TIMESTAMP}.sql" ]; then
+  echo "ERROR: Schema dump is empty." >&2
+  exit 1
+fi
+
+chmod 600 "${TEMP_DIR}"/*.sql
+
+cat <<EOF > "${TEMP_DIR}/BACKUP_METADATA.json"
 {
-  "project_ref": "dhwtybzvkhcsqzrtgohn",
-  "project_name": "Inventory IT - Production",
   "timestamp": "${TIMESTAMP}",
   "destination_dir": "${BACKUP_DIR}",
   "storage_bucket": "asset-photos",
   "created_by": "$(whoami)",
-  "system": "$(uname -srm)",
-  "encryption_note": "Ensure destination disk FileVault is enabled on macOS for at-rest AES-256 encryption."
+  "system": "$(uname -srm)"
 }
 EOF
-chmod 600 "${BACKUP_DIR}/BACKUP_METADATA.json"
-echo "✓ Backup metadata recorded."
+chmod 600 "${TEMP_DIR}/BACKUP_METADATA.json"
 
-echo ""
-echo "================================================================="
-echo "   BACKUP PROCEDURE COMPLETE"
-echo "   Location: ${BACKUP_DIR}"
-echo "   Permissions: $(ls -ld "${BACKUP_DIR}" | awk '{print $1}') (Strict Owner Only)"
-echo "================================================================="
+mv "${TEMP_DIR}" "${BACKUP_DIR}"
 
+echo "BACKUP PROCEDURE COMPLETE: ${BACKUP_DIR}"

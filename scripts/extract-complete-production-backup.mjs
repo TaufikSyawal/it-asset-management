@@ -3,9 +3,15 @@ import path from "path";
 import crypto from "crypto";
 import { execFileSync } from "child_process";
 
-const homeDir = process.env.HOME || "/Users/taufiksyawalludin";
+const homeDir = process.env.HOME;
+if (!homeDir) {
+  console.error("ERROR: HOME environment variable is not set.");
+  process.exit(1);
+}
 const backupRoot = path.join(homeDir, ".itams_backups");
-const backupDir = process.env.BACKUP_DIR || path.join(backupRoot, "itams_prod_backup_complete_verified");
+const timestamp = new Date().toISOString().replace(/[-:T.]/g, "").slice(0, 14);
+const finalBackupDir = process.env.BACKUP_DIR || path.join(backupRoot, `itams_prod_backup_${timestamp}`);
+const backupDir = path.join(backupRoot, `.tmp_extract_${timestamp}_${process.pid}`);
 const storageFilesDir = path.join(backupDir, "storage_files");
 
 fs.mkdirSync(storageFilesDir, { recursive: true, mode: 0o700 });
@@ -24,7 +30,7 @@ function runRemoteQuery(sql) {
   const output = execFileSync(
     "supabase",
     ["db", "query", "--remote", "--read-only", sql, "--output-format", "json"],
-    { encoding: "utf-8", maxBuffer: 50 * 1024 * 1024 }
+    { encoding: "utf-8", maxBuffer: 256 * 1024 * 1024 }
   );
   try {
     const parsed = JSON.parse(output);
@@ -65,11 +71,16 @@ async function main() {
   manifest.schema.enums_count = enumTypes.length;
   console.log(`  ✓ Extracted ${enumTypes.length} custom enum types`);
 
-  // 1b. Table columns (Base tables only, excluding views)
+  // 1b. Table columns (Base tables only, excluding views, with exact formatted types)
   const colsSql = `
-    SELECT c.table_name, c.column_name, c.ordinal_position, c.data_type, c.udt_name, c.is_nullable, c.column_default
+    SELECT c.table_name, c.column_name, c.ordinal_position, c.data_type, c.udt_name,
+           c.is_nullable, c.column_default,
+           format_type(a.atttypid, a.atttypmod) AS formatted_type
     FROM information_schema.columns c
     JOIN information_schema.tables t ON c.table_schema = t.table_schema AND c.table_name = t.table_name
+    JOIN pg_class cl ON cl.relname = c.table_name
+    JOIN pg_namespace n ON n.oid = cl.relnamespace AND n.nspname = c.table_schema
+    JOIN pg_attribute a ON a.attrelid = cl.oid AND a.attname = c.column_name
     WHERE c.table_schema = 'public' AND t.table_type = 'BASE TABLE'
     ORDER BY c.table_name, c.ordinal_position;
   `;
@@ -136,7 +147,7 @@ async function main() {
   manifest.schema.triggers_count = triggers.length;
   console.log(`  ✓ Extracted ${triggers.length} triggers (public & auth)`);
 
-  // 1f. Policies (RLS)
+  // 1f. Policies (RLS for public & storage.objects)
   const polSql = `
     SELECT 
       schemaname,
@@ -148,8 +159,8 @@ async function main() {
       qual,
       with_check
     FROM pg_policies
-    WHERE schemaname = 'public'
-    ORDER BY tablename, policyname;
+    WHERE schemaname IN ('public', 'storage')
+    ORDER BY schemaname, tablename, policyname;
   `;
   const policies = runRemoteQuery(polSql);
   manifest.schema.policies_count = policies.length;
@@ -159,6 +170,7 @@ async function main() {
   const viewSql = `
     SELECT 
       c.relname AS table_name,
+      c.reloptions AS reloptions,
       pg_get_viewdef(c.oid, true) AS view_definition
     FROM pg_class c
     JOIN pg_namespace n ON c.relnamespace = n.oid
@@ -216,19 +228,7 @@ async function main() {
     const tCols = columns.filter(c => c.table_name === tName);
     ddlSql += `CREATE TABLE IF NOT EXISTS public.${tName} (\n`;
     const colDefs = tCols.map(c => {
-      let typeStr = c.data_type;
-      if (c.data_type === 'ARRAY') {
-        const baseType = c.udt_name.replace(/^_/, '').toUpperCase();
-        typeStr = `${baseType}[]`;
-      } else if (c.data_type === 'USER-DEFINED') {
-        typeStr = `public.${c.udt_name}`;
-      } else if (c.udt_name === 'varchar') {
-        typeStr = 'VARCHAR';
-      } else if (c.udt_name === 'timestamptz') {
-        typeStr = 'TIMESTAMPTZ';
-      } else {
-        typeStr = c.udt_name.toUpperCase();
-      }
+      const typeStr = c.formatted_type || c.udt_name.toUpperCase();
       let def = `  ${c.column_name} ${typeStr}`;
       if (c.is_nullable === 'NO') def += ' NOT NULL';
       if (c.column_default) def += ` DEFAULT ${c.column_default}`;
@@ -273,7 +273,10 @@ async function main() {
   // Views
   ddlSql += `-- 7. Views\n`;
   for (const v of views) {
-    ddlSql += `CREATE OR REPLACE VIEW public.${v.table_name} WITH (security_invoker = true) AS\n${v.view_definition};\n\n`;
+    const opts = Array.isArray(v.reloptions) && v.reloptions.length > 0
+      ? ` WITH (${v.reloptions.join(', ')})`
+      : '';
+    ddlSql += `CREATE OR REPLACE VIEW public.${v.table_name}${opts} AS\n${v.view_definition};\n\n`;
   }
 
   // RLS enablement
@@ -292,8 +295,9 @@ async function main() {
     } else if (typeof pol.roles === 'string') {
       rolesStr = pol.roles.replace(/[{}]/g, '').trim() || 'public';
     }
-    ddlSql += `DROP POLICY IF EXISTS "${pol.policyname}" ON public.${pol.tablename};\n`;
-    ddlSql += `CREATE POLICY "${pol.policyname}" ON public.${pol.tablename}\n`;
+    const schemaPrefix = pol.schemaname || 'public';
+    ddlSql += `DROP POLICY IF EXISTS "${pol.policyname}" ON ${schemaPrefix}.${pol.tablename};\n`;
+    ddlSql += `CREATE POLICY "${pol.policyname}" ON ${schemaPrefix}.${pol.tablename}\n`;
     ddlSql += `  AS ${pol.permissive}\n`;
     ddlSql += `  FOR ${pol.cmd}\n`;
     ddlSql += `  TO ${rolesStr}\n`;
@@ -340,6 +344,7 @@ async function main() {
       ) t;` 
     },
     { name: "public_user_profiles", query: "SELECT json_agg(t) FROM (SELECT * FROM public.user_profiles) t;" },
+    { name: "public_user_role_history", query: "SELECT json_agg(t) FROM (SELECT * FROM public.user_role_history) t;" },
     { name: "public_companies", query: "SELECT json_agg(t) FROM (SELECT * FROM public.companies) t;" },
     { name: "public_employees", query: "SELECT json_agg(t) FROM (SELECT * FROM public.employees) t;" },
     { name: "public_assets", query: "SELECT json_agg(t) FROM (SELECT * FROM public.assets) t;" },
@@ -393,12 +398,16 @@ async function main() {
 
   const manifestPath = path.join(backupDir, "BACKUP_VERIFICATION.json");
   fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2), { mode: 0o600 });
+  if (fs.existsSync(finalBackupDir)) {
+    fs.rmSync(finalBackupDir, { recursive: true, force: true });
+  }
+  fs.renameSync(backupDir, finalBackupDir);
   console.log(`  ✓ Verification manifest saved: ${path.basename(manifestPath)}`);
   console.log(`  ✓ SHA-256 Checksums file saved: ${path.basename(checksumFilePath)}`);
 
   console.log("\n=================================================================");
   console.log("   COMPLETE PRODUCTION BACKUP FINISHED SUCCESSFULLY");
-  console.log(`   Location: ${backupDir}`);
+  console.log(`   Location: ${finalBackupDir}`);
   console.log("   Permissions: 0700 (Directory), 0600 (Files)");
   console.log("=================================================================\n");
 }

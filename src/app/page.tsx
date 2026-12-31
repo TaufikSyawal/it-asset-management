@@ -49,21 +49,70 @@ import ConfirmActionModal from "@/frontend/components/ui/ConfirmActionModal";
 import { EntityBadge } from "@/frontend/components/ui/EntityBadge";
 import { Trash2 } from "lucide-react";
 import { getUserProfile, signOut, onAuthStateChange, isCloudAuthMode, getAuthLinkType } from "@/frontend/services/authService";
-import { registerAutoSyncListener, getOfflineScans, syncOfflineScans } from "@/frontend/services/offlineSyncService";
+import { registerAutoSyncListener, getOfflineScans, syncOfflineScans, OFFLINE_QUEUE_EVENT } from "@/frontend/services/offlineSyncService";
 import { getUsers } from "@/frontend/services/userManagementService";
+
+const ACTIVE_VIEW_STORAGE_KEY = "itam_active_view";
+
+function getActiveViewStorageKey(userId?: string | null): string {
+  return userId ? `${ACTIVE_VIEW_STORAGE_KEY}:${userId}` : `${ACTIVE_VIEW_STORAGE_KEY}:local`;
+}
+
+function clearStoredActiveView(userId?: string | null) {
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.removeItem(ACTIVE_VIEW_STORAGE_KEY);
+    window.localStorage.removeItem(ACTIVE_VIEW_STORAGE_KEY);
+    window.sessionStorage.removeItem(getActiveViewStorageKey(userId));
+  } catch {
+    // Ignore storage access errors
+  }
+}
+
+function resolveInitialViewForRole(role: UserRole, userId?: string | null): NavView {
+  if (typeof window !== "undefined") {
+    try {
+      const stored = window.sessionStorage.getItem(getActiveViewStorageKey(userId));
+      if (stored && isViewAllowed(role, stored as NavView)) {
+        return stored as NavView;
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+  }
+  return getDefaultLandingView(role);
+}
 
 export default function AppShell() {
   // Authentication & RBAC (least-privilege initial state until auth resolves)
   const [authenticatedUser, setAuthenticatedUser] = useState<UserSession | null>(null);
+  const authenticatedUserIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    authenticatedUserIdRef.current = authenticatedUser?.id || null;
+  }, [authenticatedUser?.id]);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [currentRole, setCurrentRole] = useState<UserRole>("EMPLOYEE");
   const [authResolved, setAuthResolved] = useState(false);
 
   // Navigation & Layout
   const [activeView, setActiveView] = useState<NavView>("my_dashboard");
+  const hasRestoredViewRef = useRef(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [pendingApprovalCount, setPendingApprovalCount] = useState(0);
+
+  useEffect(() => {
+    if (!authResolved || isAuthModalOpen) return;
+    if (isCloudAuthMode() && !authenticatedUser) return;
+    try {
+      window.sessionStorage.setItem(
+        getActiveViewStorageKey(authenticatedUser?.id || null),
+        activeView
+      );
+    } catch {
+      // Ignore storage quota/privacy mode errors
+    }
+  }, [authResolved, isAuthModalOpen, authenticatedUser, activeView]);
 
   const toggleSidebarCollapse = useCallback(() => {
     setSidebarCollapsed((prev) => {
@@ -150,6 +199,7 @@ export default function AppShell() {
 
   // Offline Audit Queue
   const [offlineQueueCount, setOfflineQueueCount] = useState(0);
+  const [isSyncingOffline, setIsSyncingOffline] = useState(false);
 
   // Modals
   const [isAssetModalOpen, setIsAssetModalOpen] = useState(false);
@@ -259,6 +309,42 @@ export default function AppShell() {
     }
   }, [debouncedSearch, selectedCompanyId, statusFilter, categoryFilter, duplicateOnly, needsAttentionFilter, currentPage]);
 
+  const clearSessionDomainState = useCallback(() => {
+    const prevUserId = authenticatedUserIdRef.current;
+    hasRestoredViewRef.current = false;
+    setAuthenticatedUser(null);
+    setCurrentRole("EMPLOYEE");
+    setActiveView("my_dashboard");
+    setSelectedCompanyId("ALL");
+    setAssets([]);
+    setScopedAssets([]);
+    setTotalAssets(0);
+    setTotalPages(1);
+    setStats(createEmptyStats());
+    setHasLoadedStats(false);
+    setHasLoadedScoped(false);
+    setEmployees([]);
+    setCompanies([]);
+    setPendingApprovalCount(0);
+    setSelectedAsset(null);
+    setIsDetailDrawerOpen(false);
+    setAssetToAssign(null);
+    setIsAssignModalOpen(false);
+    setAssetToEdit(null);
+    setIsAssetModalOpen(false);
+    setAssetsToPrint([]);
+    setIsLabelModalOpen(false);
+    clearStoredActiveView(prevUserId);
+    if (typeof window !== "undefined") {
+      sessionStorage.removeItem("active_stock_opname_id");
+      const u = new URL(window.location.href);
+      if (u.searchParams.has("auditSession")) {
+        u.searchParams.delete("auditSession");
+        window.history.replaceState({}, "", u.toString());
+      }
+    }
+  }, []);
+
   // 3. SINGLE permanent Auth subscription mounted once on app load
   useEffect(() => {
     let mounted = true;
@@ -278,9 +364,9 @@ export default function AppShell() {
               setAuthenticatedUser(user);
               setCurrentRole(user.role);
               setIsAuthModalOpen(false);
-              // Route to user's authorized role workspace landing page
-              const defaultLanding = getDefaultLandingView(user.role);
-              setActiveView(defaultLanding);
+              // Restore last visited authorized view or fall back to role landing page
+              hasRestoredViewRef.current = true;
+              setActiveView(resolveInitialViewForRole(user.role, user.id));
             } else {
               setIsAuthModalOpen(true);
             }
@@ -301,14 +387,19 @@ export default function AppShell() {
           return;
         }
         if (event === "SIGNED_OUT" || !user) {
-          setAuthenticatedUser(null);
+          clearSessionDomainState();
           setIsAuthModalOpen(true);
         } else {
           setAuthenticatedUser(user);
           setCurrentRole(user.role);
           setIsAuthModalOpen(false);
-          const defaultLanding = getDefaultLandingView(user.role);
-          setActiveView((prev) => (isViewAllowed(user.role, prev) ? prev : defaultLanding));
+          if (!hasRestoredViewRef.current) {
+            hasRestoredViewRef.current = true;
+            setActiveView(resolveInitialViewForRole(user.role, user.id));
+          } else {
+            const defaultLanding = getDefaultLandingView(user.role);
+            setActiveView((prev) => (isViewAllowed(user.role, prev) ? prev : defaultLanding));
+          }
         }
       });
 
@@ -321,6 +412,9 @@ export default function AppShell() {
               if (refreshedUser) {
                 setAuthenticatedUser(refreshedUser);
                 setCurrentRole(refreshedUser.role);
+              } else {
+                clearSessionDomainState();
+                setIsAuthModalOpen(true);
               }
             })
             .catch(() => {});
@@ -344,39 +438,47 @@ export default function AppShell() {
           if (!mounted) return;
           const resolvedRole: UserRole = data.user?.role || "SUPER_ADMIN";
           setCurrentRole(resolvedRole);
-          setActiveView(getDefaultLandingView(resolvedRole));
+          hasRestoredViewRef.current = true;
+          setActiveView(resolveInitialViewForRole(resolvedRole));
         })
         .catch(() => {
           if (!mounted) return;
           setCurrentRole("SUPER_ADMIN");
-          setActiveView("management");
+          hasRestoredViewRef.current = true;
+          setActiveView(resolveInitialViewForRole("SUPER_ADMIN"));
         })
         .finally(() => {
           if (mounted) setAuthResolved(true);
         });
     }
-  }, []);
+  }, [clearSessionDomainState]);
 
-  // 4. Initial metadata fetch on mount
+  // 4. Initial metadata fetch gated on auth resolution
   useEffect(() => {
+    if (!authResolved) return;
+    if (isCloudAuthMode() && !authenticatedUser) return;
     fetchMetadata();
-  }, [fetchMetadata]);
+  }, [authResolved, authenticatedUser, fetchMetadata]);
 
   // Fetch pending registration count on role change
   useEffect(() => {
+    if (!authResolved) return;
+    if (isCloudAuthMode() && !authenticatedUser) return;
     fetchPendingCount();
-  }, [fetchPendingCount]);
+  }, [authResolved, authenticatedUser, fetchPendingCount]);
 
   // 5. Data fetch effect - gated on authResolved to avoid premature SUPER_ADMIN calls
   useEffect(() => {
     if (!authResolved) return;
+    if (isCloudAuthMode() && !authenticatedUser) return;
     fetchAssets();
-  }, [authResolved, fetchAssets, currentRole]);
+  }, [authResolved, authenticatedUser, fetchAssets, currentRole]);
 
   useEffect(() => {
     if (!authResolved) return;
+    if (isCloudAuthMode() && !authenticatedUser) return;
     fetchScopedAssets();
-  }, [authResolved, fetchScopedAssets, currentRole]);
+  }, [authResolved, authenticatedUser, fetchScopedAssets, currentRole]);
 
   // 6. Offline sync listener
   useEffect(() => {
@@ -386,6 +488,10 @@ export default function AppShell() {
     };
 
     updateOfflineCount();
+    const handleQueueChange = () => {
+      updateOfflineCount();
+    };
+    window.addEventListener(OFFLINE_QUEUE_EVENT, handleQueueChange);
     const unregister = registerAutoSyncListener(async (res) => {
       await updateOfflineCount();
       if (res.failed > 0) {
@@ -397,7 +503,10 @@ export default function AppShell() {
       }
     });
 
-    return () => unregister();
+    return () => {
+      window.removeEventListener(OFFLINE_QUEUE_EVENT, handleQueueChange);
+      unregister();
+    };
   }, [fetchAssets, fetchScopedAssets]);
 
   // Handlers
@@ -414,15 +523,7 @@ export default function AppShell() {
 
   const handleSignOut = async () => {
     await signOut();
-    setAuthenticatedUser(null);
-    if (typeof window !== "undefined") {
-      sessionStorage.removeItem("active_stock_opname_id");
-      const u = new URL(window.location.href);
-      if (u.searchParams.has("auditSession")) {
-        u.searchParams.delete("auditSession");
-        window.history.replaceState({}, "", u.toString());
-      }
-    }
+    clearSessionDomainState();
     if (isCloudAuthMode()) {
       setIsAuthModalOpen(true);
     }
@@ -610,17 +711,25 @@ export default function AppShell() {
           <div className="bg-sky-50 border-b border-sky-200 px-4 py-1.5 text-xs text-sky-800 flex items-center justify-between print:hidden">
             <span>Offline Audit Mode: <strong>{offlineQueueCount}</strong> scan(s) queued locally.</span>
             <button
+              disabled={isSyncingOffline}
               onClick={async () => {
-                const res = await syncOfflineScans();
-                if (res.synced > 0) {
+                if (isSyncingOffline) return;
+                setIsSyncingOffline(true);
+                try {
+                  const res = await syncOfflineScans();
                   const queued = await getOfflineScans();
                   setOfflineQueueCount(queued.length);
-                  fetchAssets();
+                  if (res.synced > 0) {
+                    fetchAssets();
+                    fetchScopedAssets();
+                  }
+                } finally {
+                  setIsSyncingOffline(false);
                 }
               }}
-              className="px-2 py-0.5 bg-sky-600 hover:bg-sky-700 text-white rounded text-[11px] font-semibold"
+              className="px-2 py-0.5 bg-sky-600 hover:bg-sky-700 disabled:opacity-60 text-white rounded text-[11px] font-semibold"
             >
-              Sync Now
+              {isSyncingOffline ? "Syncing..." : "Sync Now"}
             </button>
           </div>
         )}
@@ -663,6 +772,10 @@ export default function AppShell() {
         >
           {!authResolved ? (
             <OverviewSkeleton />
+          ) : isCloudAuthMode() && !authenticatedUser ? (
+            <div className="min-h-[60vh] flex items-center justify-center text-sm text-[#737373]">
+              Authentication required to access this workspace.
+            </div>
           ) : !isViewAllowed(currentRole, activeView) ? (
             <AccessDeniedView
               requestedModule={activeView}
@@ -820,6 +933,11 @@ export default function AppShell() {
                   employees={employees}
                   currentRole={currentRole}
                   currentUserName={authenticatedUser?.name || currentRole.replace("_", " ")}
+                  selectedCompanyId={selectedCompanyId}
+                  onDataMutated={() => {
+                    fetchAssets();
+                    fetchScopedAssets();
+                  }}
                   onViewDetails={handleViewDetails}
                   onOpenLabelModal={handlePrintBatchLabels}
                 />
@@ -847,6 +965,7 @@ export default function AppShell() {
                 <CompanyManagementView
                   currentRole={currentRole}
                   onRefreshMetadata={fetchMetadata}
+                  onReturnToLanding={() => setActiveView(getDefaultLandingView(currentRole))}
                 />
               )}
 
@@ -878,6 +997,8 @@ export default function AppShell() {
                   onRoleChange={handleRoleChange}
                   companies={companies}
                   onRefreshCompanies={fetchMetadata}
+                  onRefreshPendingCount={fetchPendingCount}
+                  onReturnToLanding={() => setActiveView(getDefaultLandingView(currentRole))}
                   employees={employees}
                   currentUser={authenticatedUser}
                 />
@@ -933,6 +1054,7 @@ export default function AppShell() {
       <AuthModal
         isOpen={isAuthModalOpen}
         onSuccess={(user) => {
+          hasRestoredViewRef.current = true;
           setAuthenticatedUser(user);
           setCurrentRole(user.role);
           setIsAuthModalOpen(false);

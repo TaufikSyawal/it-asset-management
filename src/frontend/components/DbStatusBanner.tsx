@@ -39,7 +39,7 @@ export default function DbStatusBanner(_props: { onRefresh?: () => void }) {
                 Supabase Free Project Paused (Official 7-Day Inactivity Rule)
               </p>
               <p className="text-[11px] text-amber-800 mt-0.5 leading-relaxed">
-                Supabase free projects automatically pause after 7 days of inactivity. Simply click "Restore Project" in your Supabase dashboard to resume immediately at zero cost.
+                Supabase free projects automatically pause after 7 days of inactivity. Simply click &ldquo;Restore Project&rdquo; in your Supabase dashboard to resume immediately at zero cost.
               </p>
             </div>
           </div>

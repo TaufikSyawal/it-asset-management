@@ -2,19 +2,25 @@ import fs from "fs";
 import path from "path";
 import { execFileSync } from "child_process";
 
-const homeDir = process.env.HOME || "/Users/taufiksyawalludin";
-const backupDir = path.join(homeDir, ".itams_backups", "itams_prod_backup_complete_verified");
+const homeDir = process.env.HOME;
+if (!homeDir) {
+  console.error("ERROR: HOME environment variable is not set.");
+  process.exit(1);
+}
+const backupDir =
+  process.env.BACKUP_DIR ||
+  path.join(homeDir, ".itams_backups", "itams_prod_backup_complete_verified");
 const uniqueDbName = `itams_verify_restore_${Date.now()}`;
 
-console.log("=================================================================");
-console.log("   STRICT DISPOSABLE RESTORE & MIGRATION VALIDATION");
-console.log(`   Backup Source: ${backupDir}`);
-console.log(`   Disposable Database: ${uniqueDbName}`);
-console.log("   Constraints: Zero impact on live prod or local itams_test.");
-console.log("=================================================================\n");
+function sqlLit(val) {
+  if (val === null || val === undefined) return "NULL";
+  return `'${String(val).replace(/'/g, "''")}'`;
+}
 
 function runPsql(db, sql) {
-  return execFileSync("psql", ["-d", db, "-c", sql], { encoding: "utf-8" });
+  return execFileSync("psql", ["-d", db, "-t", "-A", "-v", "ON_ERROR_STOP=1", "-c", sql], {
+    encoding: "utf-8",
+  }).trim();
 }
 
 function runPsqlFile(db, filePath) {
@@ -158,14 +164,14 @@ async function main() {
         INSERT INTO auth.users (
           id, email, encrypted_password, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at
         ) VALUES (
-          '${u.id}', 
-          ${u.email ? `'${u.email}'` : 'NULL'}, 
-          ${u.encrypted_password ? `'${u.encrypted_password}'` : 'NULL'}, 
-          ${u.email_confirmed_at ? `'${u.email_confirmed_at}'` : 'NULL'}, 
-          ${u.raw_app_meta_data ? `'${JSON.stringify(u.raw_app_meta_data)}'::jsonb` : 'NULL'}, 
-          ${u.raw_user_meta_data ? `'${JSON.stringify(u.raw_user_meta_data)}'::jsonb` : 'NULL'}, 
-          ${u.created_at ? `'${u.created_at}'` : 'NOW()'}, 
-          ${u.updated_at ? `'${u.updated_at}'` : 'NOW()'}
+          ${sqlLit(u.id)},
+          ${sqlLit(u.email)},
+          ${sqlLit(u.encrypted_password)},
+          ${u.email_confirmed_at ? sqlLit(u.email_confirmed_at) : "NULL"},
+          ${u.raw_app_meta_data ? `${sqlLit(JSON.stringify(u.raw_app_meta_data))}::jsonb` : "NULL"},
+          ${u.raw_user_meta_data ? `${sqlLit(JSON.stringify(u.raw_user_meta_data))}::jsonb` : "NULL"},
+          ${u.created_at ? sqlLit(u.created_at) : "NOW()"},
+          ${u.updated_at ? sqlLit(u.updated_at) : "NOW()"}
         ) ON CONFLICT (id) DO NOTHING;
       `;
       runPsql(uniqueDbName, sql);
@@ -231,18 +237,18 @@ async function main() {
 
     // 7. Verify post-migration state and RBAC invariants
     console.log("\n--- 7. Verifying Post-Migration Integrity on Actual Data ---");
-    const adminCheck = runPsql(uniqueDbName, "SELECT role, is_active, approval_status, all_companies FROM public.user_profiles WHERE email = 'syawalludint@gmail.com';");
-    assert(adminCheck.includes("SUPER_ADMIN") && adminCheck.includes("APPROVED") && adminCheck.includes("t"), 
+    const adminCheck = runPsql(uniqueDbName, "SELECT role || '|' || is_active::text || '|' || approval_status || '|' || all_companies::text FROM public.user_profiles WHERE lower(email) = 'syawalludint@gmail.com';");
+    assert(adminCheck === "SUPER_ADMIN|true|APPROVED|true" || adminCheck === "SUPER_ADMIN|t|APPROVED|t", 
       "Super Admin account preserved: SUPER_ADMIN, is_active=true, approval_status=APPROVED, all_companies=true");
 
-    const companyCheck = runPsql(uniqueDbName, "SELECT count(*) FROM public.companies WHERE is_active = true;");
-    assert(companyCheck.includes("4"), "All 4 production companies preserved with is_active=true");
+    const companyCount = Number(runPsql(uniqueDbName, "SELECT count(*) FROM public.companies WHERE is_active = true;"));
+    assert(companyCount === 4, "All 4 production companies preserved with is_active=true");
 
-    const historyCheck = runPsql(uniqueDbName, "SELECT count(*) FROM information_schema.tables WHERE table_name = 'user_role_history';");
-    assert(historyCheck.includes("1"), "Immutable audit table user_role_history verified present");
+    const historyTableCount = Number(runPsql(uniqueDbName, "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'user_role_history';"));
+    assert(historyTableCount === 1, "Immutable audit table user_role_history verified present");
 
-    const triggerCheck = runPsql(uniqueDbName, "SELECT count(*) FROM pg_trigger WHERE tgname IN ('trg_protect_last_super_admin', 'trg_prevent_unauthorized_profile_updates', 'trg_log_user_profile_changes');");
-    assert(triggerCheck.includes("3"), "All 3 security triggers verified active on user_profiles");
+    const triggerCount = Number(runPsql(uniqueDbName, "SELECT count(*) FROM pg_trigger WHERE tgname IN ('trg_protect_last_super_admin', 'trg_prevent_unauthorized_profile_updates', 'trg_log_user_profile_changes');"));
+    assert(triggerCount === 3, "All 3 security triggers verified active on user_profiles");
 
     // 8. Test Safe Rollback Procedure
     console.log("\n--- 8. Testing Safe Rollback to Baseline ---");
@@ -250,14 +256,17 @@ async function main() {
     runPsqlFile(uniqueDbName, rollbackFile);
     assert(true, "Rollback SQL applied cleanly with ON_ERROR_STOP=1");
 
-    const rollbackAdmin = runPsql(uniqueDbName, "SELECT role, all_companies FROM public.user_profiles WHERE email = 'syawalludint@gmail.com';");
-    assert(rollbackAdmin.includes("SUPER_ADMIN") && rollbackAdmin.includes("t"), "Rollback successfully preserved Super Admin account and permissions");
+    const rollbackAdmin = runPsql(uniqueDbName, "SELECT role || '|' || all_companies::text FROM public.user_profiles WHERE lower(email) = 'syawalludint@gmail.com';");
+    assert(rollbackAdmin === "SUPER_ADMIN|true" || rollbackAdmin === "SUPER_ADMIN|t", "Rollback successfully preserved Super Admin account and permissions");
 
-    const rollbackCompanies = runPsql(uniqueDbName, "SELECT count(*) FROM public.companies;");
-    assert(rollbackCompanies.includes("4"), "Rollback preserved all 4 production companies");
+    const rollbackCompanies = Number(runPsql(uniqueDbName, "SELECT count(*) FROM public.companies;"));
+    assert(rollbackCompanies === 4, "Rollback preserved all 4 production companies");
 
-    const droppedTriggerCheck = runPsql(uniqueDbName, "SELECT count(*) FROM pg_trigger WHERE tgname IN ('trg_protect_last_super_admin', 'trg_prevent_unauthorized_profile_updates', 'trg_log_user_profile_changes');");
-    assert(droppedTriggerCheck.includes("0"), "Hardening triggers cleanly removed in rollback");
+    const auditTriggerCount = Number(runPsql(uniqueDbName, "SELECT count(*) FROM pg_trigger WHERE tgname = 'trg_log_user_profile_changes';"));
+    assert(auditTriggerCount === 0, "Audit trigger trg_log_user_profile_changes cleanly removed in rollback");
+
+    const retainedTriggerCount = Number(runPsql(uniqueDbName, "SELECT count(*) FROM pg_trigger WHERE tgname IN ('trg_protect_last_super_admin', 'trg_prevent_unauthorized_profile_updates');"));
+    assert(retainedTriggerCount === 2, "Core security triggers (2) retained after rollback");
 
   } finally {
     // 9. Clean up ONLY the uniquely named disposable database

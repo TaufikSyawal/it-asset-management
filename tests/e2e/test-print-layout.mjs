@@ -19,7 +19,7 @@ function assert(condition, message) {
 
 console.log("🚀 Verifying QR Asset Label Print CSS & Layout Specifications...\n");
 
-const qrModalSource = fs.readFileSync("./src/components/QRLabelModal.tsx", "utf-8");
+const qrModalSource = fs.readFileSync("./src/frontend/components/QRLabelModal.tsx", "utf-8");
 
 // 1. Verify Print Media Portal Isolation
 console.log("👉 Test 1: Verifying DOM Print Portal Isolation...");

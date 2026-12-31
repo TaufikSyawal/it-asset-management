@@ -216,7 +216,7 @@ test("Sensitive files and local backups are strictly ignored in .gitignore", () 
 console.log("\n--- 4. Offline Synchronization & Client-Side Services ---");
 
 test("offlineSyncService implements IndexedDB queue and browser online auto-sync", () => {
-  const offlineCode = fs.readFileSync(path.resolve("src/services/offlineSyncService.ts"), "utf-8");
+  const offlineCode = fs.readFileSync(path.resolve("src/frontend/services/offlineSyncService.ts"), "utf-8");
   assert(offlineCode.includes("itams_offline_audit"));
   assert(offlineCode.includes("scan_queue"));
   assert(offlineCode.includes("enqueueOfflineScan"));
@@ -225,7 +225,7 @@ test("offlineSyncService implements IndexedDB queue and browser online auto-sync
 });
 
 test("photoService implements client-side Canvas WebP optimization (zero-cost compression)", () => {
-  const photoCode = fs.readFileSync(path.resolve("src/services/photoService.ts"), "utf-8");
+  const photoCode = fs.readFileSync(path.resolve("src/frontend/services/photoService.ts"), "utf-8");
   assert(photoCode.includes("optimizeImageClientSide"));
   assert(photoCode.includes("image/webp"));
   assert(photoCode.includes("1920"));
@@ -233,7 +233,7 @@ test("photoService implements client-side Canvas WebP optimization (zero-cost co
 });
 
 test("excelService supports browser-based parsing and batch insertion", () => {
-  const excelCode = fs.readFileSync(path.resolve("src/services/excelService.ts"), "utf-8");
+  const excelCode = fs.readFileSync(path.resolve("src/frontend/services/excelService.ts"), "utf-8");
   assert(excelCode.includes("parseExcelFileForPreview"));
   assert(excelCode.includes("executeBatchImport"));
   assert(excelCode.includes("downloadExcelTemplate"));

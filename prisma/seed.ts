@@ -9,6 +9,7 @@ import {
   VerificationStatus,
   UserRole,
 } from "@prisma/client";
+import crypto from "crypto";
 import bcrypt from "bcryptjs";
 
 const prisma = new PrismaClient();
@@ -18,6 +19,14 @@ function daysAgo(days: number): Date {
 }
 
 async function main() {
+  if (
+    process.env.NODE_ENV === "production" &&
+    process.env.ALLOW_PRODUCTION_SEED !== "true"
+  ) {
+    throw new Error(
+      "Refusing to run prisma/seed.ts in production without ALLOW_PRODUCTION_SEED=true."
+    );
+  }
   console.log("Seeding IT Asset Management System database (idempotent)...");
 
   // ---------------------------------------------------------------------------
@@ -93,7 +102,9 @@ async function main() {
   // 3. Local Dev Role Accounts (all 5 Prisma UserRole enum values)
   // ---------------------------------------------------------------------------
   const salt = await bcrypt.genSalt(10);
-  const localDevPasswordHash = await bcrypt.hash("Password123!", salt);
+  const seedPassword =
+    process.env.SEED_DEFAULT_PASSWORD || crypto.randomBytes(16).toString("hex");
+  const localDevPasswordHash = await bcrypt.hash(seedPassword, salt);
 
   const userSpecs: Array<{
     email: string;
@@ -1264,7 +1275,7 @@ async function main() {
     { token: "QR-SEED-020", verificationStatus: VerificationStatus.PENDING, scanCount: 0 },
     {
       token: "QR-SEED-007",
-      verificationStatus: VerificationStatus.VERIFIED,
+      verificationStatus: VerificationStatus.UNREGISTERED,
       isUnexpected: true,
       scanCount: 2,
       discrepancyNotes: "Unexpected peripheral scanned twice at audit desk",

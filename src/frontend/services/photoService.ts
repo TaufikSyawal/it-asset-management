@@ -128,6 +128,7 @@ export async function uploadAssetPhoto(
         return { photo: null, error: uploadMainErr.message };
       }
 
+      let thumbUploaded = false;
       // Upload thumbnail
       const { error: uploadThumbErr } = await supabase.storage
         .from("asset-photos")
@@ -139,6 +140,8 @@ export async function uploadAssetPhoto(
 
       if (uploadThumbErr) {
         console.warn("Thumbnail upload warning:", uploadThumbErr.message);
+      } else {
+        thumbUploaded = true;
       }
 
       // If isPrimary is true, unset other photos for this asset
@@ -161,7 +164,7 @@ export async function uploadAssetPhoto(
           asset_id: assetId,
           category,
           file_key: fileKey,
-          thumbnail_key: thumbKey,
+          thumbnail_key: thumbUploaded ? thumbKey : null,
           original_filename: file.name,
           mime_type: "image/webp",
           file_size: optimized.fullSize,
@@ -175,6 +178,8 @@ export async function uploadAssetPhoto(
         .single();
 
       if (dbErr || !photoRow) {
+        const keysToRemove = thumbUploaded ? [fileKey, thumbKey] : [fileKey];
+        await supabase.storage.from("asset-photos").remove(keysToRemove).catch(() => {});
         return { photo: null, error: dbErr?.message || "Failed to save photo record" };
       }
 
@@ -185,6 +190,13 @@ export async function uploadAssetPhoto(
         action: "PHOTO_UPLOAD",
         notes: `Photo added (${category}): ${file.name}`,
       });
+
+      const [{ data: signedMain }, signedThumbRes] = await Promise.all([
+        supabase.storage.from("asset-photos").createSignedUrl(fileKey, 3600),
+        thumbUploaded
+          ? supabase.storage.from("asset-photos").createSignedUrl(thumbKey, 3600)
+          : Promise.resolve({ data: null }),
+      ]);
 
       const photoDTO: AssetPhotoDTO = {
         id: photoRow.id,
@@ -202,8 +214,8 @@ export async function uploadAssetPhoto(
         uploadedBy: photoRow.uploaded_by,
         createdAt: photoRow.created_at,
         updatedAt: photoRow.updated_at,
-        url: supabase.storage.from("asset-photos").getPublicUrl(fileKey).data.publicUrl,
-        thumbnailUrl: supabase.storage.from("asset-photos").getPublicUrl(thumbKey).data.publicUrl,
+        url: signedMain?.signedUrl || "",
+        thumbnailUrl: signedThumbRes?.data?.signedUrl || signedMain?.signedUrl || "",
       };
 
       return { photo: photoDTO, error: null };
@@ -227,7 +239,7 @@ export async function uploadAssetPhoto(
 
     const json = await res.json();
     if (res.ok) {
-      return { photo: json.photo, error: null };
+      return { photo: json.photos?.[0] || json.photo || null, error: null };
     }
     return { photo: null, error: json.error || "Failed to upload photo" };
   } catch (err: any) {
@@ -246,16 +258,23 @@ export async function deleteAssetPhoto(
 ): Promise<{ success: boolean; error: string | null }> {
   if (isSupabaseConfigured()) {
     try {
-      if (fileKey) {
-        await supabase.storage.from("asset-photos").remove([fileKey]);
-      }
-      if (thumbKey) {
-        await supabase.storage.from("asset-photos").remove([thumbKey]);
-      }
-
-      const { error } = await supabase.from("asset_photos").delete().eq("id", photoId);
+      const { error } = await supabase
+        .from("asset_photos")
+        .delete()
+        .eq("id", photoId)
+        .eq("asset_id", assetId);
       if (error) {
         return { success: false, error: error.message };
+      }
+
+      const keysToRemove = [fileKey, thumbKey].filter((k): k is string => Boolean(k));
+      if (keysToRemove.length > 0) {
+        const { error: storageErr } = await supabase.storage
+          .from("asset-photos")
+          .remove(keysToRemove);
+        if (storageErr) {
+          console.warn("Storage cleanup warning after DB delete:", storageErr.message);
+        }
       }
 
       await supabase.from("asset_histories").insert({
@@ -301,7 +320,8 @@ export async function setPrimaryPhoto(
       const { error } = await supabase
         .from("asset_photos")
         .update({ is_primary: true, updated_at: new Date().toISOString() })
-        .eq("id", photoId);
+        .eq("id", photoId)
+        .eq("asset_id", assetId);
       if (error) return { success: false, error: error.message };
       return { success: true, error: null };
     } catch (err: any) {

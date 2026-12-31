@@ -97,6 +97,7 @@ async function main() {
     select id, ${sqlText(email)}, ${sqlText(name)}, 'SUPER_ADMIN', true, '{}', true, 'APPROVED' from target
     on conflict (id) do update
     set role = 'SUPER_ADMIN',
+        email = excluded.email,
         all_companies = true,
         is_active = true,
         approval_status = 'APPROVED',
@@ -111,7 +112,7 @@ async function main() {
     process.exit(1);
   }
 
-  if (output.includes(email)) {
+  if (output.toLowerCase().includes(email)) {
     console.log(`Promoted ${email} to SUPER_ADMIN (APPROVED, active, all companies).`);
     console.log(output.trim());
   } else {

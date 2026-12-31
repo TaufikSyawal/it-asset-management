@@ -18,7 +18,6 @@ if (process.env.NODE_ENV !== "production") globalForPrisma.prisma = prisma;
 export async function checkDatabaseConnection(): Promise<{
   connected: boolean;
   error?: string;
-  databaseUrl?: string;
 }> {
   try {
     // Quick query to verify database response
@@ -26,13 +25,20 @@ export async function checkDatabaseConnection(): Promise<{
     return { connected: true };
   } catch (err: any) {
     const rawUrl = process.env.DATABASE_URL || "";
-    // Mask password in database URL for safe display
-    const maskedUrl = rawUrl.replace(/:([^:@]+)@/, ":*****@");
-    
+    let _maskedUrl = "[redacted]";
+    try {
+      if (rawUrl) {
+        const parsed = new URL(rawUrl);
+        if (parsed.password) parsed.password = "*****";
+        _maskedUrl = parsed.toString();
+      }
+    } catch {
+      _maskedUrl = "[redacted]";
+    }
+
     return {
       connected: false,
-      error: err?.message || "Could not connect to PostgreSQL database.",
-      databaseUrl: maskedUrl,
+      error: "Could not connect to PostgreSQL database.",
     };
   }
 }

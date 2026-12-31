@@ -38,7 +38,17 @@ export default function QRLabelModal({
   }, []);
 
   useEffect(() => {
-    if (!isOpen || assets.length === 0) return;
+    if (isOpen) {
+      setPrintTarget(assets.length === 1 ? "thermal" : "a4");
+    }
+  }, [isOpen, assets.length]);
+
+  useEffect(() => {
+    if (!isOpen || assets.length === 0) {
+      setLabelData([]);
+      setLoading(false);
+      return;
+    }
 
     let isMounted = true;
     setLoading(true);

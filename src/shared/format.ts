@@ -21,7 +21,7 @@ export function formatFullIDR(val?: number | null): string {
  */
 export function sanitizeExcelCell<T>(value: T): T | string {
   if (typeof value !== "string") return value;
-  if (/^[\t\r\n ]*[=+\-@]/.test(value)) {
+  if (/^[\t\r]|^[\t\r\n ]*[=+\-@]/.test(value)) {
     return `'${value}`;
   }
   return value;

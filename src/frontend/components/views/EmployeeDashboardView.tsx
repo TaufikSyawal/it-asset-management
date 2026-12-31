@@ -120,14 +120,23 @@ export default function EmployeeDashboardView({
     myAssets.find((a) => a.category === "LAPTOP" || a.category === "DESKTOP") || myAssets[0];
 
   const myAssetIdsKey = myAssets.map((a) => a.id).join(",");
+  const fallbackAssetEmpId = useMemo(
+    () => myAssets.find((a) => a.assignedEmployeeId)?.assignedEmployeeId || null,
+    [myAssets]
+  );
 
   // Load real custody history from asset_assignments
   useEffect(() => {
     let cancelled = false;
-    const empId = linkedEmployee?.id || currentUser?.employeeId || null;
+    const empId =
+      linkedEmployee?.id ||
+      currentUser?.employeeId ||
+      fallbackAssetEmpId ||
+      null;
     const assetIds = myAssetIdsKey ? myAssetIdsKey.split(",") : [];
 
-    if (!empId && assetIds.length === 0) {
+    // Do not query by assetIds alone when empId is unknown to avoid leaking prior custodians' handovers
+    if (!empId) {
       setAssignments([]);
       return;
     }
@@ -144,7 +153,7 @@ export default function EmployeeDashboardView({
     return () => {
       cancelled = true;
     };
-  }, [linkedEmployee?.id, currentUser?.employeeId, myAssetIdsKey]);
+  }, [linkedEmployee?.id, currentUser?.employeeId, fallbackAssetEmpId, myAssetIdsKey]);
 
   // Generate QR code using standard generateAssetQRPayload() with cancellation & reset
   useEffect(() => {

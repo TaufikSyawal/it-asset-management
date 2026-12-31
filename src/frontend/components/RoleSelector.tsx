@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { UserRole, UserSession } from "@/shared/types";
 import { Shield } from "lucide-react";
 import { Icon } from "@/frontend/components/ui/Icon";
+import { isSupabaseConfigured } from "@/frontend/lib/supabase";
 
 interface RoleOption {
   role: UserRole;
@@ -69,12 +70,17 @@ export default function RoleSelector({
 
   const handleSelect = async (role: UserRole) => {
     setIsOpen(false);
+    if (isSupabaseConfigured()) return;
     try {
-      await fetch("/api/auth/role", {
+      const res = await fetch("/api/auth/role", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ role }),
       });
+      if (!res.ok) {
+        console.error("Failed to switch role:", res.status);
+        return;
+      }
       onRoleChange(role);
     } catch (err) {
       console.error("Failed to switch role:", err);
@@ -90,7 +96,7 @@ export default function RoleSelector({
           className="h-8 flex items-center gap-2 bg-white border border-[#E5E5E5] hover:bg-[#F5F5F5] rounded-lg px-2.5 text-xs text-[#171717] transition-colors duration-150"
         >
           <div className="w-5 h-5 rounded-full bg-[#5B0017] text-white flex items-center justify-center font-medium text-[10px]">
-            {authenticatedUser.name.charAt(0).toUpperCase()}
+            {(authenticatedUser.name || authenticatedUser.email || "U").charAt(0).toUpperCase()}
           </div>
           <div className="text-left hidden sm:block">
             <p className="font-medium text-[#171717] leading-tight truncate max-w-[120px]">
@@ -152,6 +158,10 @@ export default function RoleSelector({
         )}
       </div>
     );
+  }
+
+  if (isSupabaseConfigured()) {
+    return null;
   }
 
   // Development simulation mode

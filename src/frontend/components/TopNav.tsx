@@ -119,7 +119,7 @@ export default function TopNav({
 
   // Filter visible companies based on authenticated user company permissions
   const isEmployee = currentRole === "EMPLOYEE";
-  const hasAllCompanies = authenticatedUser ? !!authenticatedUser.allCompanies : currentRole === "SUPER_ADMIN" || currentRole === "MANAGEMENT";
+  const hasAllCompanies = authenticatedUser ? !!authenticatedUser.allCompanies : currentRole !== "EMPLOYEE";
 
   const allowedCompaniesList = authenticatedUser?.allowedCompanies || [];
   const visibleCompanies = sortByEntityOrder(

@@ -142,6 +142,11 @@ const QRCameraScanner = forwardRef<QRCameraScannerHandle, QRCameraScannerProps>(
       }
     }, []);
 
+    const onScanRef = useRef(onScan);
+    useEffect(() => {
+      onScanRef.current = onScan;
+    }, [onScan]);
+
     // Centralized submission handler with anti-duplicate guard
     const handleScannedValue = useCallback(
       async (rawString: string, source: "CAMERA" | "HID" | "MANUAL" = "MANUAL") => {
@@ -166,7 +171,7 @@ const QRCameraScanner = forwardRef<QRCameraScannerHandle, QRCameraScannerProps>(
         triggerHaptic();
 
         try {
-          const result = await onScan(trimmed);
+          const result = await onScanRef.current(trimmed);
           if (result.success) {
             playBeep(1046, 0.12); // High confirmation chime on success
             setScanFeedback({ type: "success", msg: result.message || `Scanned: ${trimmed}` });
@@ -183,12 +188,19 @@ const QRCameraScanner = forwardRef<QRCameraScannerHandle, QRCameraScannerProps>(
           setScanFeedback((curr) => (curr?.msg.includes(trimmed) ? null : curr));
         }, 4000);
       },
-      [isProcessing, isPaused, onScan, playBeep, triggerHaptic]
+      [isProcessing, isPaused, playBeep, triggerHaptic]
     );
 
     // Auto-focus input on mount & listen for hardware HID barcode scanner input
     useEffect(() => {
-      inputRef.current?.focus();
+      const currentFocused = document.activeElement;
+      const isTypingElsewhere =
+        currentFocused instanceof HTMLInputElement ||
+        currentFocused instanceof HTMLTextAreaElement ||
+        currentFocused instanceof HTMLSelectElement;
+      if (!isPaused && !isTypingElsewhere) {
+        inputRef.current?.focus();
+      }
 
       const handleGlobalKeyDown = (e: KeyboardEvent) => {
         // If reviewing an audit or paused, do not capture barcode keystrokes

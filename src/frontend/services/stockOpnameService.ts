@@ -23,10 +23,10 @@ export function computeSessionStats(items: StockOpnameItemDTO[]): StockOpnameSes
 
   for (const item of items) {
     if (!item.isUnexpected && item.scannedAt) scannedCount++;
-    if (item.verificationStatus === "VERIFIED") verifiedCount++;
-    else if (item.verificationStatus === "MISMATCH_LOCATION") locationMismatchCount++;
-    else if (item.verificationStatus === "MISMATCH_USER") userMismatchCount++;
-    else if (item.verificationStatus === "MISSING") missingCount++;
+    if (!item.isUnexpected && item.verificationStatus === "VERIFIED") verifiedCount++;
+    else if (!item.isUnexpected && item.verificationStatus === "MISMATCH_LOCATION") locationMismatchCount++;
+    else if (!item.isUnexpected && item.verificationStatus === "MISMATCH_USER") userMismatchCount++;
+    else if (!item.isUnexpected && item.verificationStatus === "MISSING") missingCount++;
 
     if (item.isUnexpected) unexpectedCount++;
     if (item.scanCount > 1) duplicateScansCount++;

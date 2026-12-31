@@ -153,20 +153,20 @@ assert(canPerformAction("EMPLOYEE", "restrictedToOwnAssets"), "EMPLOYEE is stric
 // -------------------------------------------------------------
 console.log("\n--- 7. Component Guard Static Verification ---");
 
-const sidebarSource = fs.readFileSync(path.resolve("src/components/Sidebar.tsx"), "utf-8");
+const sidebarSource = fs.readFileSync(path.resolve("src/frontend/components/Sidebar.tsx"), "utf-8");
 assert(sidebarSource.includes("switch (currentRole)"), "Sidebar.tsx filters navigation items dynamically via switch (currentRole)");
 assert(sidebarSource.includes("case \"SUPER_ADMIN\":"), "Sidebar.tsx has explicit SUPER_ADMIN workspace definition");
 assert(sidebarSource.includes("case \"EMPLOYEE\":"), "Sidebar.tsx has explicit EMPLOYEE isolated self-service workspace");
 
-const userMgmtSource = fs.readFileSync(path.resolve("src/components/UserManagement.tsx"), "utf-8");
+const userMgmtSource = fs.readFileSync(path.resolve("src/frontend/components/UserManagement.tsx"), "utf-8");
 assert(userMgmtSource.includes("currentUser?.role !== \"SUPER_ADMIN\""), "UserManagement.tsx immediately halts non-Super Admins");
 assert(userMgmtSource.includes("<AccessDeniedView"), "UserManagement.tsx renders AccessDeniedView for non-Super Admins");
 
-const settingsSource = fs.readFileSync(path.resolve("src/components/views/SettingsView.tsx"), "utf-8");
+const settingsSource = fs.readFileSync(path.resolve("src/frontend/components/views/SettingsView.tsx"), "utf-8");
 assert(settingsSource.includes("currentRole !== \"SUPER_ADMIN\""), "SettingsView.tsx immediately halts non-Super Admins");
 assert(settingsSource.includes("<AccessDeniedView"), "SettingsView.tsx renders AccessDeniedView for non-Super Admins");
 
-const assetModalSource = fs.readFileSync(path.resolve("src/components/AssetModal.tsx"), "utf-8");
+const assetModalSource = fs.readFileSync(path.resolve("src/frontend/components/AssetModal.tsx"), "utf-8");
 assert(assetModalSource.includes("const permissions = ROLE_PERMISSIONS[currentRole];"), "AssetModal.tsx reads permissions from ROLE_PERMISSIONS[currentRole]");
 assert(assetModalSource.includes("const canEditHardware = isEditing ? permissions.canEditAssets : permissions.canCreateAssets;"), "AssetModal.tsx guards hardware inputs with canEditAssets/canCreateAssets");
 assert(assetModalSource.includes("const canEditFinancials = permissions.canEditFinancials;"), "AssetModal.tsx guards financial inputs with canEditFinancials");

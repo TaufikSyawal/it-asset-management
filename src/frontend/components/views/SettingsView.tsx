@@ -25,6 +25,8 @@ interface SettingsViewProps {
   onRoleChange: (role: UserRole) => void;
   companies: CompanyDTO[];
   onRefreshCompanies?: () => void;
+  onRefreshPendingCount?: () => void;
+  onReturnToLanding?: () => void;
   employees?: EmployeeDTO[];
   currentUser?: UserSession | null;
 }
@@ -52,6 +54,8 @@ export default function SettingsView({
   onRoleChange,
   companies,
   onRefreshCompanies,
+  onRefreshPendingCount,
+  onReturnToLanding,
   employees = [],
   currentUser = null,
 }: SettingsViewProps) {
@@ -84,7 +88,7 @@ export default function SettingsView({
       <AccessDeniedView
         requestedModule="System Settings & Governance"
         currentRole={currentRole}
-        onReturnToLanding={() => {}}
+        onReturnToLanding={onReturnToLanding || (() => {})}
       />
     );
   }
@@ -312,13 +316,15 @@ export default function SettingsView({
                     const perm = ROLE_PERMISSIONS[roleKey];
                     const meta = ROLE_METADATA[roleKey];
 
-                    const inventoryLabel = !perm.canViewAssets
+                    const inventoryLabel = perm.restrictedToOwnAssets
                       ? "Own custody only"
-                      : perm.canCreateAssets || perm.canEditAssets
-                        ? roleKey === "SUPER_ADMIN"
-                          ? "All entities (Read / Write)"
-                          : "Scoped entities (Read / Write)"
-                        : "Scoped entities (Read)";
+                      : !perm.canViewAssets
+                        ? "No inventory access"
+                        : perm.canCreateAssets || perm.canEditAssets
+                          ? roleKey === "SUPER_ADMIN"
+                            ? "All entities (Read / Write)"
+                            : "Scoped entities (Read / Write)"
+                          : "Scoped entities (Read)";
 
                     const auditLabel = perm.canReconcileStockOpname
                       ? "Full audit & reconcile"
@@ -398,7 +404,11 @@ export default function SettingsView({
           companies={companies}
           employees={employees}
           currentUser={currentUser}
-          onRefreshMetadata={onRefreshCompanies}
+          onRefreshMetadata={() => {
+            onRefreshPendingCount?.();
+            onRefreshCompanies?.();
+          }}
+          onReturnToLanding={onReturnToLanding}
         />
       )}
 
@@ -407,6 +417,7 @@ export default function SettingsView({
         <CompanyManagementView
           currentRole={currentRole}
           onRefreshMetadata={onRefreshCompanies}
+          onReturnToLanding={onReturnToLanding}
         />
       )}
     </div>

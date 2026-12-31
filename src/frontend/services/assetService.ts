@@ -345,7 +345,7 @@ export async function findAssetByIdentifier(identifier: string): Promise<AssetDT
   if (!trimmed) return null;
 
   const parsed = parseQRScanInput(trimmed);
-  const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const assetIdRegex = /^[a-zA-Z0-9_-]{8,64}$/;
 
   if (isSupabaseConfigured()) {
     try {
@@ -362,7 +362,7 @@ export async function findAssetByIdentifier(identifier: string): Promise<AssetDT
         return data ? mapRowToAssetDTO(data) : null;
       };
 
-      if (parsed.assetId && uuidRegex.test(parsed.assetId)) {
+      if (parsed.assetId && assetIdRegex.test(parsed.assetId)) {
         const hit = await runLookup("id", "eq", parsed.assetId);
         if (hit) return hit;
       }
@@ -376,7 +376,7 @@ export async function findAssetByIdentifier(identifier: string): Promise<AssetDT
       }
 
       // Plain-text fallback for serial number or raw QR token
-      if (uuidRegex.test(trimmed)) {
+      if (assetIdRegex.test(trimmed)) {
         const hit = await runLookup("id", "eq", trimmed);
         if (hit) return hit;
       }

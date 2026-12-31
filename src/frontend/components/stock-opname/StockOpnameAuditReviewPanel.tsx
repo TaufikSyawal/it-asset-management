@@ -105,16 +105,20 @@ export default function StockOpnameAuditReviewPanel({
                     className={`text-xs font-medium px-2 py-0.5 rounded-full ${
                       pendingAudit.isUnexpected
                         ? "bg-[#EEF2FC] text-[#3C61BE]"
-                        : pendingAudit.hasLocationMismatch
+                        : pendingAudit.hasLocationMismatch || pendingAudit.hasUserMismatch
                           ? "bg-[#FEF3C7] text-[#92400E]"
                           : "bg-[#EBF9F4] text-[#097350]"
                     }`}
                   >
                     {pendingAudit.isUnexpected
                       ? "Unexpected (not in scope)"
-                      : pendingAudit.hasLocationMismatch
-                        ? "Location discrepancy"
-                        : "Expected asset"}
+                      : pendingAudit.hasLocationMismatch && pendingAudit.hasUserMismatch
+                        ? "Location & custodian discrepancy"
+                        : pendingAudit.hasLocationMismatch
+                          ? "Location discrepancy"
+                          : pendingAudit.hasUserMismatch
+                            ? "Custodian discrepancy"
+                            : "Expected asset"}
                   </span>
                 </div>
                 <p className="text-xs text-[#525252] mt-0.5">
@@ -286,8 +290,7 @@ export default function StockOpnameAuditReviewPanel({
                           ...prev,
                           actualEmployeeId: nextEmpId,
                           hasUserMismatch:
-                            Boolean(nextEmpId) &&
-                            nextEmpId !== (prev.expectedEmployeeId || null),
+                            (prev.expectedEmployeeId || null) !== nextEmpId,
                         }
                       : null
                   );

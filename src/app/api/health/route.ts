@@ -3,38 +3,23 @@ import { prisma, checkDatabaseConnection } from "@/backend/prisma";
 
 export async function GET() {
   const dbStatus = await checkDatabaseConnection();
-
-  let counts = {
-    companies: 0,
-    employees: 0,
-    assets: 0,
-  };
-
   let tablesReady = false;
+  let error = dbStatus.error;
 
   if (dbStatus.connected) {
     try {
-      const [compCount, empCount, assetCount] = await Promise.all([
-        prisma.company.count(),
-        prisma.employee.count(),
-        prisma.asset.count(),
-      ]);
-      counts = {
-        companies: compCount,
-        employees: empCount,
-        assets: assetCount,
-      };
+      await prisma.company.findFirst({ select: { id: true } });
       tablesReady = true;
-    } catch (e: any) {
+    } catch {
       tablesReady = false;
-      dbStatus.error = `Database connected, but schema tables are missing. Please run 'npx prisma db push' or migrations. Details: ${e.message}`;
+      error = "Database connected, but required schema tables are not initialized.";
     }
   }
 
   return NextResponse.json({
-    ...dbStatus,
+    connected: dbStatus.connected,
     tablesReady,
-    counts,
+    ...(error ? { error } : {}),
   });
 }
 

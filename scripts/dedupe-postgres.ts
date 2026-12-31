@@ -32,6 +32,18 @@ function compareKeeperDesc(
   return sa[3].localeCompare(sb[3]);
 }
 
+function canonicalChanges(changes: unknown): string {
+  if (changes === null || changes === undefined) return "";
+  if (typeof changes !== "object" || Array.isArray(changes)) {
+    return JSON.stringify(changes);
+  }
+  const sorted: Record<string, unknown> = {};
+  for (const k of Object.keys(changes as Record<string, unknown>).sort()) {
+    sorted[k] = (changes as Record<string, unknown>)[k];
+  }
+  return JSON.stringify(sorted);
+}
+
 async function main() {
   const apply = process.argv.includes("--apply");
   console.log(
@@ -67,12 +79,15 @@ async function main() {
 
   const assetGroups = new Map<string, typeof assets>();
   for (const asset of assets) {
+    // Never collapse distinct physical units that lack a real serial number
+    const normalizedSerial = norm(asset.serialNumber);
+    if (!normalizedSerial) continue;
     const key = [
       asset.companyId,
       norm(asset.assetTag),
       norm(asset.assetName),
       norm(asset.model),
-      norm(asset.serialNumber),
+      normalizedSerial,
     ].join("|");
     const group = assetGroups.get(key) ?? [];
     group.push(asset);
@@ -80,6 +95,7 @@ async function main() {
   }
 
   const assetIdsToDelete: string[] = [];
+  const redundantToKeeper = new Map<string, string>();
   const deleteAssetIdSet = new Set<string>();
 
   console.log("\n--- Duplicate Asset Groups ---");
@@ -92,6 +108,7 @@ async function main() {
     const redundant = sorted.slice(1);
     for (const r of redundant) {
       assetIdsToDelete.push(r.id);
+      redundantToKeeper.set(r.id, keeper.id);
       deleteAssetIdSet.add(r.id);
     }
     console.log(
@@ -107,13 +124,14 @@ async function main() {
     console.log("None found.");
   }
 
-  // Informational check: distinct hardware sharing the same assetTag
+  // Informational check: distinct hardware sharing the same assetTag (case-insensitive)
   const keptAssets = assets.filter((a) => !deleteAssetIdSet.has(a.id));
   const tagMap = new Map<string, typeof keptAssets>();
   for (const a of keptAssets) {
-    const list = tagMap.get(a.assetTag) ?? [];
+    const normTag = norm(a.assetTag);
+    const list = tagMap.get(normTag) ?? [];
     list.push(a);
-    tagMap.set(a.assetTag, list);
+    tagMap.set(normTag, list);
   }
   const sharedTags = Array.from(tagMap.entries()).filter(([, list]) => list.length > 1);
   if (sharedTags.length > 0) {
@@ -123,7 +141,7 @@ async function main() {
     }
   }
 
-  // 2. Detect redundant AssetHistory rows on kept assets
+  // 2. Detect redundant AssetHistory rows on kept assets (exact timestamp & changes diff required)
   const keptAssetIds = keptAssets.map((a) => a.id);
   const histories = await prisma.assetHistory.findMany({
     where: { assetId: { in: keptAssetIds } },
@@ -131,6 +149,7 @@ async function main() {
       id: true,
       assetId: true,
       action: true,
+      changes: true,
       performedBy: true,
       notes: true,
       createdAt: true,
@@ -141,7 +160,14 @@ async function main() {
   const seenHistory = new Set<string>();
   const historyIdsToDelete: string[] = [];
   for (const h of histories) {
-    const key = [h.assetId, h.action, norm(h.performedBy), norm(h.notes)].join("|");
+    const key = [
+      h.assetId,
+      h.action,
+      canonicalChanges(h.changes),
+      norm(h.performedBy),
+      norm(h.notes),
+      h.createdAt.toISOString(),
+    ].join("|");
     if (seenHistory.has(key)) {
       historyIdsToDelete.push(h.id);
     } else {
@@ -149,7 +175,7 @@ async function main() {
     }
   }
 
-  // 3. Detect redundant AssetAssignment rows on kept assets
+  // 3. Detect redundant AssetAssignment rows on kept assets (preserve active/distinct lifecycle events)
   const assignments = await prisma.assetAssignment.findMany({
     where: { assetId: { in: keptAssetIds } },
     select: {
@@ -157,11 +183,14 @@ async function main() {
       assetId: true,
       employeeId: true,
       actionType: true,
+      conditionAtAction: true,
+      performedBy: true,
       handoverDocRef: true,
       notes: true,
       assignedAt: true,
+      returnedAt: true,
     },
-    orderBy: { assignedAt: "asc" },
+    orderBy: [{ returnedAt: "desc" }, { assignedAt: "desc" }],
   });
 
   const seenAssignment = new Set<string>();
@@ -171,8 +200,12 @@ async function main() {
       asg.assetId,
       asg.employeeId ?? "",
       asg.actionType,
+      asg.conditionAtAction,
+      norm(asg.performedBy),
       norm(asg.handoverDocRef),
       norm(asg.notes),
+      asg.assignedAt.toISOString(),
+      asg.returnedAt ? asg.returnedAt.toISOString() : "ACTIVE",
     ].join("|");
     if (seenAssignment.has(key)) {
       assignmentIdsToDelete.push(asg.id);
@@ -204,18 +237,52 @@ async function main() {
       });
     }
     if (assetIdsToDelete.length > 0) {
+      // Re-parent linked photos, assignments, histories, and opname items to keeper before deleting
+      for (const [redundantId, keeperId] of Array.from(redundantToKeeper.entries())) {
+        await tx.assetPhoto.updateMany({
+          where: { assetId: redundantId },
+          data: { assetId: keeperId, isPrimary: false },
+        });
+        await tx.assetAssignment.updateMany({
+          where: { assetId: redundantId },
+          data: { assetId: keeperId },
+        });
+        await tx.assetHistory.updateMany({
+          where: { assetId: redundantId },
+          data: { assetId: keeperId },
+        });
+        const opnameItems = await tx.stockOpnameItem.findMany({
+          where: { assetId: redundantId },
+          select: { id: true, sessionId: true },
+        });
+        for (const item of opnameItems) {
+          const keeperItem = await tx.stockOpnameItem.findUnique({
+            where: { sessionId_assetId: { sessionId: item.sessionId, assetId: keeperId } },
+            select: { id: true },
+          });
+          if (!keeperItem) {
+            await tx.stockOpnameItem.update({
+              where: { id: item.id },
+              data: { assetId: keeperId },
+            });
+          } else {
+            await tx.stockOpnameItem.delete({ where: { id: item.id } });
+          }
+        }
+      }
+
       await tx.asset.deleteMany({
         where: { id: { in: assetIdsToDelete } },
       });
     }
 
-    // Recompute isDuplicateTag accurately on remaining non-archived assets
+    // Recompute isDuplicateTag accurately on remaining non-archived assets (case-insensitive)
     const duplicateTagSet = new Set(sharedTags.map(([tag]) => tag));
     const toFlagTrue = keptAssets
-      .filter((a) => duplicateTagSet.has(a.assetTag) && !a.isDuplicateTag)
+      .filter((a) => duplicateTagSet.has(norm(a.assetTag)) && !a.isDuplicateTag)
       .map((a) => a.id);
     const toFlagFalse = keptAssets
-      .filter((a) => !duplicateTagSet.has(a.assetTag) && a.isDuplicateTag)
+      .filter((a) => !duplicateTagSet.has(norm(a.assetTag)) && a.isDuplicateTag)
       .map((a) => a.id);
 
     if (toFlagTrue.length > 0) {

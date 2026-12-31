@@ -295,7 +295,11 @@ export default function AssetPhotoGallery({
                       <Eye className="w-3.5 h-3.5" />
                     </button>
                     <a
-                      href={`${photo.url}?download=true`}
+                      href={
+                        photo.url
+                          ? `${photo.url}${photo.url.includes("?") ? "&" : "?"}download=true`
+                          : "#"
+                      }
                       onClick={(e) => e.stopPropagation()}
                       title="Download photo"
                       className="p-1.5 bg-white/90 hover:bg-white text-slate-800 rounded-lg shadow-xs transition-colors"

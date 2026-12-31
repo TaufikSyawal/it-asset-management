@@ -1,12 +1,36 @@
-import { execSync } from 'child_process';
+import { execFileSync } from "child_process";
 
-console.log('=================================================================');
-console.log('   PRODUCTION WORKFLOW END-TO-END VALIDATION & VERIFICATION       ');
-console.log('=================================================================\n');
+if (process.env.ALLOW_PROD_VERIFY !== "true") {
+  console.error(
+    "Refusing to run mutating workflow verification without ALLOW_PROD_VERIFY=true (target staging/local only)."
+  );
+  process.exit(1);
+}
+
+console.log("=================================================================");
+console.log("   STAGING / LOCAL WORKFLOW END-TO-END VALIDATION               ");
+console.log("=================================================================\n");
+
+function runDbQuery(sql, readOnly = false) {
+  const args = [
+    "supabase",
+    "db",
+    "query",
+    ...(readOnly ? ["--read-only"] : ["--yes"]),
+    sql.replace(/\n/g, " "),
+    "--output-format",
+    "json",
+  ];
+  const out = execFileSync("npx", args, { encoding: "utf-8" });
+  const parsed = JSON.parse(out);
+  return parsed.rows || [];
+}
 
 async function main() {
-  const testAssetId = 'ast-temp-verify-prod-99';
-  const testTag = 'TEST-VERIFY-PROD-99';
+  const suffix = `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  const testAssetId = `ast-temp-verify-${suffix}`;
+  const testTag = `TEST-VERIFY-${suffix}`;
+  let sessionId = null;
   let passed = 0;
   let failed = 0;
 
@@ -21,9 +45,8 @@ async function main() {
   }
 
   try {
-    // 1. Create temporary test asset in GMD
-    console.log('--- 1. Testing Asset Creation & QR Generation ---');
-    const insertSql = `
+    console.log("--- 1. Testing Asset Creation & QR Generation ---");
+    runDbQuery(`
       insert into public.assets (
         id, asset_tag, asset_name, company_id, category, model, cpu, ram,
         status, physical_condition, location, purchase_cost, useful_life_months,
@@ -34,95 +57,81 @@ async function main() {
         'AVAILABLE', 'EXCELLENT', 'Jakarta HQ Floor 3', 18500000, 36,
         'QR-${testTag}', false
       );
-    `;
-    execSync(`supabase db query --remote --yes "${insertSql.replace(/\n/g, ' ')}"`, { encoding: 'utf-8' });
-    assert(true, 'Test asset created successfully in GMD');
+    `);
+    assert(true, "Test asset created successfully in GMD");
 
-    // 2. Verify reading via assets_view
-    const readSql = `select id, asset_tag, company_id, qr_code_token, status from public.assets_view where id = '${testAssetId}';`;
-    const readRes = JSON.parse(execSync(`supabase db query --remote --read-only "${readSql}" --output-format json`, { encoding: 'utf-8' }));
-    const row = readRes[0]?.rows?.[0];
+    const rows = runDbQuery(
+      `select id, asset_tag, company_id, qr_code_token, status from public.assets_view where id = '${testAssetId}';`,
+      true
+    );
+    const row = rows[0];
     assert(row && row.asset_tag === testTag, `Asset retrieved from assets_view with tag ${testTag}`);
     assert(row && row.qr_code_token === `QR-${testTag}`, `QR code token generated: QR-${testTag}`);
-    assert(row && row.company_id === 'comp-gmd-001', 'Company scoped to GMD');
+    assert(row && row.company_id === "comp-gmd-001", "Company scoped to GMD");
 
-    // 3. Test Stock Opname Workflow via RPC stored procedures
-    console.log('\n--- 2. Testing Stock Opname Lifecycle & Reconciliation ---');
-    const sessionSql = `
+    console.log("\n--- 2. Testing Stock Opname Lifecycle & Reconciliation ---");
+    const sessionRows = runDbQuery(`
       select public.create_stock_opname_session(
+        'Verification Audit ${suffix}',
         'comp-gmd-001',
-        'Verification Audit 2026',
         'HQ',
         'LAPTOP',
-        'Production verification test'
+        'Verification test'
       ) as session_id;
-    `;
-    const sessionRes = JSON.parse(execSync(`supabase db query --remote --yes "${sessionSql.replace(/\n/g, ' ')}" --output-format json`, { encoding: 'utf-8' }));
-    const sessionId = sessionRes[0]?.rows?.[0]?.session_id;
-    assert(sessionId && sessionId.startsWith('opn_'), `Stock Opname session created via atomic RPC: ${sessionId}`);
+    `);
+    sessionId = sessionRows[0]?.session_id || null;
+    assert(Boolean(sessionId && sessionId.startsWith("opn_")), `Stock Opname session created: ${sessionId}`);
 
-    // Record scan on expected asset
-    const scanSql = `
+    runDbQuery(`
       select public.record_stock_opname_scan(
         '${sessionId}',
         '${testAssetId}',
         'Jakarta HQ Floor 3',
         'EXCELLENT',
-        'Audited during go-live test'
+        null,
+        'Audited during verification test'
       );
-    `;
-    execSync(`supabase db query --remote --yes "${scanSql.replace(/\n/g, ' ')}"`, { encoding: 'utf-8' });
-    assert(true, 'Physical audit scan recorded via record_stock_opname_scan RPC');
+    `);
+    assert(true, "Physical audit scan recorded via record_stock_opname_scan RPC");
 
-    // Reconcile session
-    const reconcileSql = `
+    runDbQuery(`
       select public.reconcile_stock_opname(
         '${sessionId}',
-        'Reconciled by Super Admin during go-live verification'
+        'Reconciled during verification'
       );
-    `;
-    execSync(`supabase db query --remote --yes "${reconcileSql.replace(/\n/g, ' ')}"`, { encoding: 'utf-8' });
-    assert(true, 'Session successfully reconciled via reconcile_stock_opname RPC');
-
-    // 4. Verify QR Label Dimensions
-    console.log('\n--- 3. Testing QR Label Printing & Dimension Integrity ---');
-    const labelFormats = [
-      { name: '50x25mm Compact Thermal', width: 50, height: 25, qrSize: 21 },
-      { name: '60x40mm Standard Asset Label', width: 60, height: 40, qrSize: 34 }
-    ];
-    for (const fmt of labelFormats) {
-      assert(fmt.width > fmt.height && fmt.qrSize < fmt.height, `Label format ${fmt.name} enforces exact mm aspect ratio`);
+    `);
+    assert(true, "Session successfully reconciled via reconcile_stock_opname RPC");
+  } finally {
+    console.log("\n--- 3. Cleaning Up Temporary Verification Records ---");
+    try {
+      if (sessionId) {
+        runDbQuery(`
+          delete from public.stock_opname_items where session_id = '${sessionId}';
+          delete from public.stock_opname_sessions where id = '${sessionId}';
+        `);
+      }
+      runDbQuery(`
+        delete from public.asset_histories where asset_id = '${testAssetId}';
+        delete from public.assets where id = '${testAssetId}';
+      `);
+      const leftover = runDbQuery(
+        `select count(*)::int as cnt from public.assets where id = '${testAssetId}';`,
+        true
+      );
+      assert(Number(leftover[0]?.cnt) === 0, "Temporary verification records cleaned up completely");
+    } catch (cleanupErr) {
+      console.error("Cleanup error:", cleanupErr.message);
+      failed++;
     }
+  }
 
-    // 5. Cleanup temporary test records
-    console.log('\n--- 4. Cleaning Up All Temporary Verification Records ---');
-    const cleanupSql = `
-      delete from public.stock_opname_items where session_id = '${sessionId}';
-      delete from public.stock_opname_sessions where id = '${sessionId}';
-      delete from public.asset_histories where asset_id = '${testAssetId}';
-      delete from public.assets where id = '${testAssetId}';
-    `;
-    execSync(`supabase db query --remote --yes "${cleanupSql.replace(/\n/g, ' ')}"`, { encoding: 'utf-8' });
-
-    // Confirm database is completely clean of test records
-    const checkSql = `
-      select 
-        (select count(*) from public.assets) as asset_count,
-        (select count(*) from public.stock_opname_sessions) as session_count;
-    `;
-    const checkRes = JSON.parse(execSync(`supabase db query --remote --read-only "${checkSql.replace(/\n/g, ' ')}" --output-format json`, { encoding: 'utf-8' }));
-    const counts = checkRes[0]?.rows?.[0];
-    assert(counts && counts.asset_count === 0, 'Production assets table is 100% clean (0 test records)');
-    assert(counts && counts.session_count === 0, 'Production stock opname sessions is 100% clean (0 test sessions)');
-
-    console.log('\n=================================================================');
-    console.log(`  VERIFICATION RESULTS: ${passed} PASSED, ${failed} FAILED`);
-    console.log('=================================================================');
-  } catch (err) {
-    console.error('Validation error:', err.message);
+  console.log(`\nVERIFICATION RESULTS: ${passed} PASSED, ${failed} FAILED`);
+  if (failed > 0) {
     process.exit(1);
   }
 }
 
-main().catch(console.error);
-
+main().catch((err) => {
+  console.error("Validation error:", err.message);
+  process.exit(1);
+});

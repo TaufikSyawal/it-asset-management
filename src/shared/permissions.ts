@@ -355,6 +355,39 @@ export function sanitizeAssetForRole(asset: any, role: UserRole): AssetDTO {
     delete sanitized.depreciationStartDate;
   }
 
+  // Mask or strip audit history logs according to RBAC & financial permissions
+  if (!permissions.canViewAuditLogs) {
+    delete sanitized.historyLogs;
+  } else if (!permissions.canViewFinancials && Array.isArray(sanitized.historyLogs)) {
+    const financialDiffKeys = new Set([
+      "purchaseCost",
+      "purchase_cost",
+      "accumulatedDepreciation",
+      "accumulated_depreciation",
+      "netBookValue",
+      "net_book_value",
+      "usefulLifeMonths",
+      "useful_life_months",
+      "depreciationMethod",
+      "depreciation_method",
+      "depreciationStartDate",
+      "depreciation_start_date",
+    ]);
+    sanitized.historyLogs = sanitized.historyLogs.map((log: any) => {
+      if (!log || typeof log !== "object") return log;
+      if (!log.changes || typeof log.changes !== "object" || Array.isArray(log.changes)) {
+        return log;
+      }
+      const maskedChanges: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(log.changes)) {
+        if (!financialDiffKeys.has(k)) {
+          maskedChanges[k] = v;
+        }
+      }
+      return { ...log, changes: maskedChanges };
+    });
+  }
+
   // Format photos with secure relative streaming URLs
   if (Array.isArray(sanitized.photos)) {
     sanitized.photos = sanitized.photos.map((p: any) => ({

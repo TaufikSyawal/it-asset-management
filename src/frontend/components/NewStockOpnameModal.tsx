@@ -4,6 +4,7 @@ import React, { useState, useEffect } from "react";
 import { CompanyDTO, AssetCategory, AssetDTO } from "@/shared/types";
 import { sortByEntityOrder } from "@/shared/format";
 import { createStockOpnameSession } from "@/frontend/services/stockOpnameService";
+import { getAssets } from "@/frontend/services/assetService";
 import { X, QrCode, AlertCircle } from "lucide-react";
 import { Select } from "@/frontend/components/ui/Select";
 import { useToast } from "@/frontend/components/ui/ToastProvider";
@@ -14,6 +15,7 @@ interface NewStockOpnameModalProps {
   companies: CompanyDTO[];
   assets: AssetDTO[];
   currentUserName: string;
+  defaultCompanyId?: string;
   onSuccess: () => void;
 }
 
@@ -34,6 +36,7 @@ export default function NewStockOpnameModal({
   companies,
   assets,
   currentUserName,
+  defaultCompanyId,
   onSuccess,
 }: NewStockOpnameModalProps) {
   const toast = useToast();
@@ -44,19 +47,39 @@ export default function NewStockOpnameModal({
   const [conductedBy, setConductedBy] = useState(currentUserName);
   const [notes, setNotes] = useState("");
   const [loading, setLoading] = useState(false);
+  const [loadingPreview, setLoadingPreview] = useState(false);
+  const [unscopedAssets, setUnscopedAssets] = useState<AssetDTO[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (isOpen) {
-      setTitle("");
-      setCompanyId("ALL");
-      setLocationScope("ALL");
-      setCategoryScope("ALL");
-      setConductedBy(currentUserName);
-      setNotes("");
-      setError(null);
-    }
-  }, [isOpen, currentUserName]);
+    if (!isOpen) return;
+    setTitle("");
+    setCompanyId(defaultCompanyId && defaultCompanyId !== "ALL" ? defaultCompanyId : "ALL");
+    setLocationScope("ALL");
+    setCategoryScope("ALL");
+    setConductedBy(currentUserName);
+    setNotes("");
+    setError(null);
+
+    let cancelled = false;
+    setLoadingPreview(true);
+    getAssets({ limit: 5000 })
+      .then((res) => {
+        if (!cancelled && Array.isArray(res.assets)) {
+          setUnscopedAssets(res.assets);
+        }
+      })
+      .catch(() => {
+        // Fall back to passed assets prop
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingPreview(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, currentUserName, defaultCompanyId]);
 
   useEffect(() => {
     if (!isOpen || loading) return;
@@ -70,13 +93,14 @@ export default function NewStockOpnameModal({
   if (!isOpen) return null;
 
   const orderedCompanies = sortByEntityOrder(companies);
+  const previewSource = unscopedAssets ?? assets;
 
   const availableLocations = Array.from(
-    new Set(assets.map((a) => a.location).filter(Boolean))
+    new Set(previewSource.map((a) => a.location).filter(Boolean))
   ).sort();
 
-  const matchingAssets = assets.filter((a) => {
-    if (a.isArchived) return false;
+  const matchingAssets = previewSource.filter((a) => {
+    if (a.isArchived || a.status === "DISPOSED") return false;
     if (companyId !== "ALL" && a.companyId !== companyId) return false;
     if (locationScope !== "ALL" && a.location !== locationScope) return false;
     if (categoryScope !== "ALL" && a.category !== categoryScope) return false;
@@ -297,8 +321,9 @@ export default function NewStockOpnameModal({
                 </p>
               </div>
               <span className="font-mono font-num tabular-nums text-sm font-semibold text-[#5B0017] whitespace-nowrap shrink-0">
-                {matchingAssets.length}{" "}
-                {matchingAssets.length === 1 ? "asset" : "assets"}
+                {loadingPreview
+                  ? "Calculating..."
+                  : `${matchingAssets.length} ${matchingAssets.length === 1 ? "asset" : "assets"}`}
               </span>
             </div>
           </div>
@@ -315,7 +340,7 @@ export default function NewStockOpnameModal({
             </button>
             <button
               type="submit"
-              disabled={loading || matchingAssets.length === 0}
+              disabled={loading || loadingPreview || matchingAssets.length === 0}
               className="h-9 px-4 bg-[#5B0017] hover:bg-[#881237] text-white text-[13px] font-medium rounded-md inline-flex items-center gap-1.5 transition-colors disabled:opacity-50"
             >
               <QrCode className="w-4 h-4" />
