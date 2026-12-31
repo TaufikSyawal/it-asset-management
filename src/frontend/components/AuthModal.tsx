@@ -258,41 +258,8 @@ export default function AuthModal({
           </p>
         </div>
 
-        {/* Bottom Entity Pills & Quiet Footer */}
-        <div className="relative z-10 flex flex-col gap-4 mt-6 lg:mt-0">
-          <div
-            className="flex flex-wrap items-center gap-2"
-            aria-label="Supported corporate entities"
-          >
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-white/10 border border-white/15 text-xs font-medium text-white tabular-nums">
-              <span
-                className="w-1.5 h-1.5 rounded-full bg-[#1BB17D]"
-                aria-hidden="true"
-              />
-              RCI
-            </span>
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-white/10 border border-white/15 text-xs font-medium text-white tabular-nums">
-              <span
-                className="w-1.5 h-1.5 rounded-full bg-[#E51227]"
-                aria-hidden="true"
-              />
-              GMD
-            </span>
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-white/10 border border-white/15 text-xs font-medium text-white tabular-nums">
-              <span
-                className="w-1.5 h-1.5 rounded-full bg-[#CED7E4]"
-                aria-hidden="true"
-              />
-              GMC
-            </span>
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-white/10 border border-white/15 text-xs font-medium text-white tabular-nums">
-              <span
-                className="w-1.5 h-1.5 rounded-full bg-[#FECD45]"
-                aria-hidden="true"
-              />
-              TEL
-            </span>
-          </div>
+        {/* Quiet Footer */}
+        <div className="relative z-10 mt-6 lg:mt-0">
           <p className="text-xs font-medium text-white/75">
             Internal Corporate Access · Role-Based Governance
           </p>
