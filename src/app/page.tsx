@@ -64,6 +64,7 @@ export default function AppShell() {
   // Metadata & Tenant
   const [companies, setCompanies] = useState<CompanyDTO[]>([]);
   const [employees, setEmployees] = useState<EmployeeDTO[]>([]);
+  const [employeesError, setEmployeesError] = useState<string | null>(null);
   const [selectedCompanyId, setSelectedCompanyId] = useState<string>("ALL");
 
   // Assets & Stats
@@ -74,6 +75,7 @@ export default function AppShell() {
   const [stats, setStats] = useState<any>(createEmptyStats());
   const [loading, setLoading] = useState(true);
   const [fetchError, setFetchError] = useState<string | null>(null);
+  const [archiveError, setArchiveError] = useState<string | null>(null);
 
   // Filters for Asset Inventory
   const [search, setSearch] = useState("");
@@ -107,6 +109,7 @@ export default function AppShell() {
   const [assetToAssign, setAssetToAssign] = useState<AssetDTO | null>(null);
   const [assignInitialAction, setAssignInitialAction] = useState<AssignmentAction>("ASSIGN");
   const [assignInitialEmployeeId, setAssignInitialEmployeeId] = useState<string | undefined>(undefined);
+  const [assignableAssets, setAssignableAssets] = useState<AssetDTO[]>([]);
 
   const [isDetailDrawerOpen, setIsDetailDrawerOpen] = useState(false);
   const [selectedAsset, setSelectedAsset] = useState<AssetDTO | null>(null);
@@ -118,15 +121,25 @@ export default function AppShell() {
 
   // 1. Fetch metadata (companies, employees)
   const fetchMetadata = useCallback(async () => {
-    try {
-      const [compData, empData] = await Promise.all([
-        getCompanies(),
-        getEmployees(),
-      ]);
-      setCompanies(compData || []);
-      setEmployees(empData || []);
-    } catch (err) {
-      console.error("Error fetching metadata:", err);
+    const [compRes, empRes] = await Promise.allSettled([
+      getCompanies(),
+      getEmployees(),
+    ]);
+
+    if (compRes.status === "fulfilled") {
+      setCompanies(compRes.value || []);
+    } else {
+      console.error("Error fetching companies:", compRes.reason);
+    }
+
+    if (empRes.status === "fulfilled") {
+      setEmployees(empRes.value || []);
+      setEmployeesError(null);
+    } else {
+      console.error("Error fetching employees:", empRes.reason);
+      setEmployeesError(
+        empRes.reason?.message || "Couldn't load personnel directory. Check your connection and try again."
+      );
     }
   }, []);
 
@@ -164,6 +177,10 @@ export default function AppShell() {
 
       // Discard stale in-flight responses
       if (reqId === activeRequestIdRef.current) {
+        if (currentPage > Math.max(1, result.totalPages || 1)) {
+          setCurrentPage(Math.max(1, result.totalPages || 1));
+          return;
+        }
         setAssets(result.assets || []);
         setTotalAssets(result.total || 0);
         setTotalPages(result.totalPages || 1);
@@ -175,7 +192,7 @@ export default function AppShell() {
     } catch (err: any) {
       if (reqId === activeRequestIdRef.current) {
         console.error("Error fetching assets:", err);
-        setFetchError(err.message || "Failed to load inventory assets. Please check connection.");
+        setFetchError("Couldn't load inventory records. Check your connection and try again.");
       }
     } finally {
       if (reqId === activeRequestIdRef.current) {
@@ -335,7 +352,7 @@ export default function AppShell() {
     setIsAssetModalOpen(true);
   };
 
-  const handleAssignAsset = (
+  const handleAssignAsset = async (
     actionOrAsset?: AssignmentAction | AssetDTO,
     maybeAsset?: AssetDTO,
     maybeEmployeeId?: string
@@ -347,18 +364,47 @@ export default function AppShell() {
       targetAsset = maybeAsset || null;
     } else if (actionOrAsset) {
       targetAsset = actionOrAsset;
+      if (targetAsset.assignedEmployeeId) {
+        action = "TRANSFER";
+      }
     }
     setAssignInitialAction(action);
     setAssetToAssign(targetAsset);
     setAssignInitialEmployeeId(maybeEmployeeId);
+    if (!targetAsset) {
+      try {
+        const firstPage = await getAssets({ companyId: selectedCompanyId, page: 1, limit: 100 });
+        const inventory = [...firstPage.assets];
+        for (let page = 2; page <= firstPage.totalPages; page += 1) {
+          const result = await getAssets({ companyId: selectedCompanyId, page, limit: 100 });
+          inventory.push(...result.assets);
+        }
+        setAssignableAssets(inventory.filter((a) => !a.isArchived && a.status !== "DISPOSED"));
+      } catch (err) {
+        console.error("Failed to load assignable assets:", err);
+        setAssignableAssets(assets);
+      }
+    }
     setIsAssignModalOpen(true);
   };
 
-  const handleAssignToEmployee = (employeeId: string) => {
-    const unassigned = assets.find((a) => !a.assignedEmployeeId && a.status === "AVAILABLE");
+  const handleAssignToEmployee = async (employeeId: string) => {
+    const targetEmployee = employees.find((employee) => employee.id === employeeId);
     setAssignInitialAction("ASSIGN");
-    setAssetToAssign(unassigned || null);
+    setAssetToAssign(null);
     setAssignInitialEmployeeId(employeeId);
+    try {
+      const firstPage = await getAssets({ status: "AVAILABLE", companyId: targetEmployee?.companyId, page: 1, limit: 100 });
+      const inventory = [...firstPage.assets];
+      for (let page = 2; page <= firstPage.totalPages; page += 1) {
+        const result = await getAssets({ status: "AVAILABLE", companyId: targetEmployee?.companyId, page, limit: 100 });
+        inventory.push(...result.assets);
+      }
+      setAssignableAssets(inventory.filter((a) => !a.assignedEmployeeId && a.status === "AVAILABLE"));
+    } catch (err) {
+      console.error("Error fetching available devices for assignment:", err);
+      setAssignableAssets([]);
+    }
     setIsAssignModalOpen(true);
   };
 
@@ -383,12 +429,14 @@ export default function AppShell() {
     const confirmMsg = `Are you sure you want to archive asset ${asset.assetTag} (${asset.assetName})?\n\nThis will soft-archive the record and preserve its entire audit history.`;
     if (!window.confirm(confirmMsg)) return;
 
+    setArchiveError(null);
     const res = await archiveAsset(asset.id);
     if (res.success) {
       fetchAssets();
       fetchMetadata();
     } else {
-      alert(res.error || "Failed to archive asset");
+      console.error("Failed to archive asset:", res.error);
+      setArchiveError("Couldn't archive this asset. Please try again. If the problem continues, contact support.");
     }
   };
 
@@ -440,9 +488,9 @@ export default function AppShell() {
   };
 
   return (
-    <div className="min-h-screen flex bg-slate-50 text-slate-900 font-sans antialiased">
+    <div className="h-screen overflow-hidden flex bg-slate-50 text-slate-900 font-sans antialiased">
       {/* Desktop Sidebar */}
-      <div className="hidden lg:flex shrink-0">
+      <div className="hidden lg:flex h-full shrink-0">
         <Sidebar
           currentRole={currentRole}
           activeView={activeView}
@@ -481,7 +529,7 @@ export default function AppShell() {
       )}
 
       {/* Main Content Column */}
-      <div className="flex-1 flex flex-col min-w-0 overflow-y-auto h-screen">
+      <div className="flex-1 flex flex-col min-w-0 min-h-0 overflow-y-auto h-full">
         {/* Database Sync Banner */}
         <DbStatusBanner onRefresh={() => { fetchMetadata(); fetchAssets(); }} />
 
@@ -520,6 +568,19 @@ export default function AppShell() {
           onSignOut={handleSignOut}
           onNavigateToProfile={() => handleViewChange("profile")}
         />
+
+        {archiveError && (
+          <div role="alert" className="mx-4 mt-3 flex items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800 sm:mx-6 lg:mx-8">
+            <span>{archiveError}</span>
+            <button
+              type="button"
+              onClick={() => setArchiveError(null)}
+              className="shrink-0 font-semibold text-rose-700 hover:text-rose-900"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
 
         {/* Page Content View Router with Strict Authorization Verification */}
         <main className="flex-1 px-4 sm:px-6 lg:px-8 py-6 max-w-7xl w-full mx-auto">
@@ -631,15 +692,16 @@ export default function AppShell() {
               {activeView === "employees" && (
                 <EmployeesView
                   employees={employees}
-                  assets={assets}
                   companies={companies}
                   currentRole={currentRole}
-                  onViewAssetDetails={handleViewDetails}
+                  onViewAssetDetails={handleViewAssetById}
                   onAssignToEmployee={handleAssignToEmployee}
                   onRefreshMetadata={() => {
                     fetchMetadata();
                     fetchAssets();
                   }}
+                  error={employeesError}
+                  onRetry={fetchMetadata}
                 />
               )}
 
@@ -647,6 +709,7 @@ export default function AppShell() {
                 <AssignmentsView
                   stats={stats}
                   companies={companies}
+                  selectedCompanyId={selectedCompanyId}
                   onViewAssetDetails={handleViewAssetById}
                 />
               )}
@@ -809,7 +872,7 @@ export default function AppShell() {
           setAssignInitialEmployeeId(undefined);
         }}
         asset={assetToAssign}
-        allAssets={assets}
+        allAssets={assetToAssign ? assets : assignableAssets}
         initialActionType={assignInitialAction}
         initialEmployeeId={assignInitialEmployeeId}
         employees={employees}

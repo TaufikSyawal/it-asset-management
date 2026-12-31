@@ -127,8 +127,8 @@ export async function executeBatchImport(
             physical_condition: row.physicalCondition,
             location: row.location || "HQ",
             purchase_date: row.purchaseDate || null,
-            purchase_cost: row.purchaseCost || null,
-            useful_life_months: row.usefulLifeMonths || null,
+            purchase_cost: row.purchaseCost ?? null,
+            useful_life_months: row.usefulLifeMonths ?? null,
             laptop_code: row.laptopCode || null,
             laptop_account: row.laptopAccount || null,
             username: row.username || null,
@@ -205,12 +205,17 @@ export async function executeBatchImport(
     });
 
     const json = await res.json();
+    const errors = Array.isArray(json.errors)
+      ? json.errors.map((item: any) =>
+          typeof item === "string" ? item : `Row ${item.row ?? "?"}: ${item.error || "Import failed"}`
+        )
+      : [];
     return {
-      success: res.ok,
-      inserted: json.inserted || 0,
+      success: res.ok && json.success !== false,
+      inserted: json.importedCount ?? json.inserted ?? 0,
       updated: json.updated || 0,
-      failed: json.failed || 0,
-      errors: json.errors || [],
+      failed: json.errorsCount ?? json.failed ?? 0,
+      errors,
     };
   } catch (err: any) {
     return {

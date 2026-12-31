@@ -364,9 +364,23 @@ export default function SettingsView({
                           {comp.description || "-"}
                         </td>
                         <td className="py-2.5 px-3 font-semibold text-slate-800">
-                          {comp._count?.assets ?? 0}
+                          {typeof comp._count?.assets === "number" ? (
+                            comp._count.assets
+                          ) : (
+                            <span className="text-amber-700 font-medium text-[11px]">
+                              Unavailable
+                            </span>
+                          )}
                         </td>
-                        <td className="py-2.5 px-3 text-slate-600">{comp._count?.employees ?? 0}</td>
+                        <td className="py-2.5 px-3 text-slate-600">
+                          {typeof comp._count?.employees === "number" ? (
+                            comp._count.employees
+                          ) : (
+                            <span className="text-amber-700 font-medium text-[11px]">
+                              Unavailable
+                            </span>
+                          )}
+                        </td>
                         <td className="py-2.5 px-3">
                           {isActive ? (
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">

@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { AssetDTO, CompanyDTO, EmployeeDTO, UserRole, AssetCategory, AssetStatus, PhysicalCondition, DepreciationMethod } from "@/types";
 import { ROLE_PERMISSIONS } from "@/lib/permissions";
+import { getAssetFinancialValidationError } from "@/lib/assetFinancialValidation";
 import { createAsset, updateAsset } from "@/services/assetService";
 import { X, Save, AlertCircle, Laptop, Cpu, ShieldAlert } from "lucide-react";
 
@@ -56,6 +57,7 @@ export default function AssetModal({
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Partial<Record<"assignedEmployeeId" | "purchaseCost" | "usefulLifeMonths", string>>>({});
 
   useEffect(() => {
     if (assetToEdit) {
@@ -109,15 +111,40 @@ export default function AssetModal({
       });
     }
     setError(null);
+    setFieldErrors({});
   }, [assetToEdit, companies, isOpen]);
 
   if (!isOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setLoading(true);
     setError(null);
+    const nextFieldErrors: typeof fieldErrors = {};
 
+    if (formData.status === "IN_USE" && !formData.assignedEmployeeId) {
+      nextFieldErrors.assignedEmployeeId = "Choose an employee before setting this asset to In Use.";
+    }
+
+    if (permissions.canViewFinancials) {
+      const financialError = getAssetFinancialValidationError(
+        formData.purchaseCost,
+        formData.usefulLifeMonths
+      );
+      if (financialError) {
+        if (financialError.startsWith("Purchase cost")) {
+          nextFieldErrors.purchaseCost = financialError;
+        } else {
+          nextFieldErrors.usefulLifeMonths = financialError;
+        }
+      }
+    }
+
+    setFieldErrors(nextFieldErrors);
+    if (Object.keys(nextFieldErrors).length > 0) {
+      return;
+    }
+
+    setLoading(true);
     try {
       const payload = {
         ...formData,
@@ -139,7 +166,8 @@ export default function AssetModal({
       onSuccess();
       onClose();
     } catch (err: any) {
-      setError(err.message || "An error occurred");
+      console.error("Failed to save asset:", err);
+      setError("Couldn't save the asset. Please try again. If the problem continues, contact support.");
     } finally {
       setLoading(false);
     }
@@ -394,13 +422,38 @@ export default function AssetModal({
                 <select
                   disabled={!canEditHardware}
                   value={formData.status}
-                  onChange={(e) => setFormData({ ...formData, status: e.target.value as AssetStatus })}
+                  onChange={(e) => {
+                    const status = e.target.value as AssetStatus;
+                    const firstAvailableEmployee =
+                      employees.find((employee) => employee.status === "ACTIVE");
+                    let assignedEmployeeId = formData.assignedEmployeeId;
+                    if (status === "AVAILABLE" || status === "MAINTENANCE" || status === "DISPOSED") {
+                      assignedEmployeeId = "";
+                    } else if (status === "IN_USE" && !assignedEmployeeId) {
+                      assignedEmployeeId = firstAvailableEmployee?.id || "";
+                    }
+                    setFormData({
+                      ...formData,
+                      status,
+                      assignedEmployeeId,
+                    });
+                    setFieldErrors({
+                      ...fieldErrors,
+                      assignedEmployeeId: status === "IN_USE" && !assignedEmployeeId
+                        ? "No active employee is available to assign. Add or activate an employee first."
+                        : undefined,
+                    });
+                    setError(null);
+                  }}
                   className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-medium focus:ring-2 focus:ring-brand-500 focus:outline-hidden disabled:bg-slate-100 disabled:text-slate-500"
                 >
                   <option value="AVAILABLE">Available (In Storage)</option>
                   <option value="IN_USE">In Use (Assigned)</option>
                   <option value="MAINTENANCE">Maintenance / Repair</option>
                   <option value="DISPOSED">Disposed</option>
+                  {isEditing && assetToEdit?.status === "ARCHIVED" && (
+                    <option value="ARCHIVED">Archived</option>
+                  )}
                 </select>
               </div>
 
@@ -410,6 +463,9 @@ export default function AssetModal({
                 </label>
                 <select
                   disabled={!canEditHardware}
+                  required={formData.status === "IN_USE"}
+                  aria-invalid={!!fieldErrors.assignedEmployeeId}
+                  aria-describedby={fieldErrors.assignedEmployeeId ? "assigned-employee-error" : undefined}
                   value={formData.assignedEmployeeId}
                   onChange={(e) => {
                     const empId = e.target.value;
@@ -418,16 +474,24 @@ export default function AssetModal({
                       assignedEmployeeId: empId,
                       status: empId ? "IN_USE" : formData.status === "IN_USE" ? "AVAILABLE" : formData.status,
                     });
+                    setFieldErrors({ ...fieldErrors, assignedEmployeeId: undefined });
                   }}
-                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-medium focus:ring-2 focus:ring-brand-500 focus:outline-hidden disabled:bg-slate-100 disabled:text-slate-500"
+                  className={`w-full px-3 py-2 bg-white border rounded-lg text-xs font-medium focus:ring-2 focus:ring-brand-500 focus:outline-hidden disabled:bg-slate-100 disabled:text-slate-500 ${fieldErrors.assignedEmployeeId ? "border-rose-400" : "border-slate-200"}`}
                 >
-                  <option value="">— Unassigned (Available in Pool) —</option>
-                  {employees.filter((e) => e.status !== "INACTIVE" || e.id === formData.assignedEmployeeId).map((emp) => (
+                  {formData.status !== "IN_USE" && (
+                    <option value="">— Unassigned (Available in Pool) —</option>
+                  )}
+                  {employees.filter((e) => e.status === "ACTIVE" || e.id === formData.assignedEmployeeId).map((emp) => (
                     <option key={emp.id} value={emp.id}>
                       {emp.name} ({emp.employeeId} - {emp.company?.code || "Entity"})
                     </option>
                   ))}
                 </select>
+                {fieldErrors.assignedEmployeeId && (
+                  <p id="assigned-employee-error" role="alert" className="mt-1 text-[11px] text-rose-700">
+                    {fieldErrors.assignedEmployeeId}
+                  </p>
+                )}
               </div>
 
               <div>
@@ -514,11 +578,23 @@ export default function AssetModal({
                   </label>
                   <input
                     type="number"
+                    min="0"
+                    step="0.01"
+                    aria-invalid={!!fieldErrors.purchaseCost}
+                    aria-describedby={fieldErrors.purchaseCost ? "purchase-cost-error" : undefined}
                     value={formData.purchaseCost}
-                    onChange={(e) => setFormData({ ...formData, purchaseCost: e.target.value })}
+                    onChange={(e) => {
+                      setFormData({ ...formData, purchaseCost: e.target.value });
+                      setFieldErrors({ ...fieldErrors, purchaseCost: undefined });
+                    }}
                     placeholder="e.g. 24500000"
-                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-mono focus:ring-2 focus:ring-brand-500 focus:outline-hidden"
+                    className={`w-full px-3 py-2 bg-white border rounded-lg text-xs font-mono focus:ring-2 focus:ring-brand-500 focus:outline-hidden ${fieldErrors.purchaseCost ? "border-rose-400" : "border-slate-200"}`}
                   />
+                  {fieldErrors.purchaseCost && (
+                    <p id="purchase-cost-error" role="alert" className="mt-1 text-[11px] text-rose-700">
+                      {fieldErrors.purchaseCost}
+                    </p>
+                  )}
                 </div>
 
                 <div>
@@ -527,11 +603,23 @@ export default function AssetModal({
                   </label>
                   <input
                     type="number"
+                    min="1"
+                    step="1"
+                    aria-invalid={!!fieldErrors.usefulLifeMonths}
+                    aria-describedby={fieldErrors.usefulLifeMonths ? "useful-life-error" : undefined}
                     value={formData.usefulLifeMonths}
-                    onChange={(e) => setFormData({ ...formData, usefulLifeMonths: e.target.value })}
+                    onChange={(e) => {
+                      setFormData({ ...formData, usefulLifeMonths: e.target.value });
+                      setFieldErrors({ ...fieldErrors, usefulLifeMonths: undefined });
+                    }}
                     placeholder="e.g. 36 or 48"
-                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs focus:ring-2 focus:ring-brand-500 focus:outline-hidden"
+                    className={`w-full px-3 py-2 bg-white border rounded-lg text-xs focus:ring-2 focus:ring-brand-500 focus:outline-hidden ${fieldErrors.usefulLifeMonths ? "border-rose-400" : "border-slate-200"}`}
                   />
+                  {fieldErrors.usefulLifeMonths && (
+                    <p id="useful-life-error" role="alert" className="mt-1 text-[11px] text-rose-700">
+                      {fieldErrors.usefulLifeMonths}
+                    </p>
+                  )}
                 </div>
               </div>
             </div>

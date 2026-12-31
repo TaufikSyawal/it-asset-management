@@ -86,6 +86,37 @@ export class LocalStorageProvider implements StorageProvider {
 export const storageProvider: StorageProvider = new LocalStorageProvider();
 
 /**
+ * Best-effort deletion of multiple storage keys with bounded retries.
+ * Returns any keys that still failed to delete after all attempts.
+ */
+export async function deleteStorageKeysWithRetry(
+  keys: Array<string | null | undefined>,
+  maxAttempts = 3,
+  provider: StorageProvider = storageProvider
+): Promise<string[]> {
+  const uniqueKeys = Array.from(new Set(keys.filter((k): k is string => Boolean(k))));
+  const failedKeys: string[] = [];
+
+  await Promise.all(
+    uniqueKeys.map(async (key) => {
+      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+        try {
+          await provider.delete(key);
+          return;
+        } catch (err) {
+          if (attempt === maxAttempts) {
+            console.error(`Failed to delete storage key ${key} after ${maxAttempts} attempts:`, err);
+            failedKeys.push(key);
+          }
+        }
+      }
+    })
+  );
+
+  return failedKeys;
+}
+
+/**
  * Validates actual binary content using magic numbers (file signatures)
  * Prevents disguised executable / script uploads.
  */

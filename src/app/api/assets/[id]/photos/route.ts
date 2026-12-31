@@ -2,8 +2,15 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getSession } from "@/lib/auth";
 import { ROLE_PERMISSIONS } from "@/lib/permissions";
-import { storageProvider, processAndOptimizeImage, validateImageMagicBytes } from "@/lib/storage";
+import {
+  storageProvider,
+  processAndOptimizeImage,
+  validateImageMagicBytes,
+  deleteStorageKeysWithRetry,
+  type ProcessedImageResult,
+} from "@/lib/storage";
 import { PhotoCategory } from "@/types";
+import { getAllowedCompanyIds } from "@/lib/companyScope";
 
 export async function GET(
   request: Request,
@@ -12,14 +19,22 @@ export async function GET(
   try {
     const session = await getSession();
     const permissions = ROLE_PERMISSIONS[session.role];
+    const allowedCompanyIds = getAllowedCompanyIds(session);
+
+    if (!permissions.canViewAssets && !permissions.restrictedToOwnAssets) {
+      return NextResponse.json({ error: "Forbidden: You do not have permission to view assets." }, { status: 403 });
+    }
 
     const asset = await prisma.asset.findUnique({
       where: { id: params.id },
-      select: { id: true, assignedEmployeeId: true },
+      select: { id: true, assignedEmployeeId: true, companyId: true },
     });
 
     if (!asset) {
       return NextResponse.json({ error: "Asset not found" }, { status: 404 });
+    }
+    if (!permissions.restrictedToOwnAssets && allowedCompanyIds !== null && !allowedCompanyIds.includes(asset.companyId)) {
+      return NextResponse.json({ error: "Forbidden: You do not have access to this company." }, { status: 403 });
     }
 
     if (permissions.restrictedToOwnAssets && asset.assignedEmployeeId !== session.employeeId) {
@@ -55,6 +70,7 @@ export async function POST(
   try {
     const session = await getSession();
     const permissions = ROLE_PERMISSIONS[session.role];
+    const allowedCompanyIds = getAllowedCompanyIds(session);
 
     if (!permissions.canManagePhotos) {
       return NextResponse.json(
@@ -74,6 +90,9 @@ export async function POST(
 
     if (!asset) {
       return NextResponse.json({ error: "Asset not found" }, { status: 404 });
+    }
+    if (allowedCompanyIds !== null && !allowedCompanyIds.includes(asset.companyId)) {
+      return NextResponse.json({ error: "Forbidden: You do not have access to this company." }, { status: 403 });
     }
 
     const formData = await request.formData();
@@ -121,11 +140,10 @@ export async function POST(
       ? requestedCategory
       : "MAIN_PHOTO";
 
-    const createdPhotos = [];
+    const stagedUploads: Array<{ file: File; processed: ProcessedImageResult }> = [];
 
-    for (let i = 0; i < files.length; i++) {
-      const file = files[i];
-
+    // Stage 1: Validate and process every file before touching storage or the database
+    for (const file of files) {
       // File size validation (15MB limit)
       if (file.size > 15 * 1024 * 1024) {
         return NextResponse.json(
@@ -150,60 +168,90 @@ export async function POST(
 
       // Process and optimize image with sharp (strip EXIF/GPS, resize, create thumbnail)
       const processed = await processAndOptimizeImage(rawBuffer, asset.id);
-
-      // Persist to private application storage
-      await storageProvider.save(processed.fileKey, processed.mainBuffer, processed.mimeType);
-      await storageProvider.save(processed.thumbnailKey, processed.thumbBuffer, processed.mimeType);
-
-      // Determine isPrimary:
-      // If user explicitly flagged as primary (or if asset currently has 0 photos and this is first file)
-      const shouldBePrimary = (requestedPrimary && i === 0) || (asset.photos.length === 0 && i === 0);
-
-      if (shouldBePrimary) {
-        await prisma.assetPhoto.updateMany({
-          where: { assetId: asset.id },
-          data: { isPrimary: false },
-        });
-      }
-
-      const photoRecord = await prisma.assetPhoto.create({
-        data: {
-          assetId: asset.id,
-          category,
-          fileKey: processed.fileKey,
-          thumbnailKey: processed.thumbnailKey,
-          originalFilename: file.name,
-          mimeType: processed.mimeType,
-          fileSize: processed.fileSize,
-          width: processed.width,
-          height: processed.height,
-          description,
-          isPrimary: shouldBePrimary,
-          assignmentId: assignmentId || undefined,
-          uploadedBy: session.name,
-        },
-      });
-
-      // Audit trail
-      await prisma.assetHistory.create({
-        data: {
-          assetId: asset.id,
-          action: "PHOTO_UPLOADED",
-          performedBy: session.name,
-          notes: `Uploaded photo: ${category} (${file.name}, ${(processed.fileSize / 1024).toFixed(1)} KB)${
-            shouldBePrimary ? " [Set as Primary Photo]" : ""
-          }`,
-        },
-      });
-
-      createdPhotos.push({
-        ...photoRecord,
-        createdAt: photoRecord.createdAt.toISOString(),
-        updatedAt: photoRecord.updatedAt.toISOString(),
-        url: `/api/assets/${asset.id}/photos/${photoRecord.id}`,
-        thumbnailUrl: `/api/assets/${asset.id}/photos/${photoRecord.id}?thumb=true`,
-      });
+      stagedUploads.push({ file, processed });
     }
+
+    // Stage 2: Persist all processed files to private storage, cleaning up on any failure
+    const savedKeys: string[] = [];
+    try {
+      for (const { processed } of stagedUploads) {
+        await storageProvider.save(processed.fileKey, processed.mainBuffer, processed.mimeType);
+        savedKeys.push(processed.fileKey);
+        await storageProvider.save(processed.thumbnailKey, processed.thumbBuffer, processed.mimeType);
+        savedKeys.push(processed.thumbnailKey);
+      }
+    } catch (storageError) {
+      await deleteStorageKeysWithRetry(savedKeys);
+      throw storageError;
+    }
+
+    // Stage 3: Publish all DB records atomically; clean up stored files if DB write fails
+    let createdRecords;
+    try {
+      createdRecords = await prisma.$transaction(async (tx) => {
+        const records = [];
+
+        for (let i = 0; i < stagedUploads.length; i++) {
+          const { file, processed } = stagedUploads[i];
+
+          // Determine isPrimary:
+          // If user explicitly flagged as primary (or if asset currently has 0 photos and this is first file)
+          const shouldBePrimary = (requestedPrimary && i === 0) || (asset.photos.length === 0 && i === 0);
+
+          if (shouldBePrimary) {
+            await tx.assetPhoto.updateMany({
+              where: { assetId: asset.id },
+              data: { isPrimary: false },
+            });
+          }
+
+          const photoRecord = await tx.assetPhoto.create({
+            data: {
+              assetId: asset.id,
+              category,
+              fileKey: processed.fileKey,
+              thumbnailKey: processed.thumbnailKey,
+              originalFilename: file.name,
+              mimeType: processed.mimeType,
+              fileSize: processed.fileSize,
+              width: processed.width,
+              height: processed.height,
+              description,
+              isPrimary: shouldBePrimary,
+              assignmentId: assignmentId || undefined,
+              uploadedBy: session.name,
+            },
+          });
+
+          // Audit trail
+          await tx.assetHistory.create({
+            data: {
+              assetId: asset.id,
+              action: "PHOTO_UPLOADED",
+              performedBy: session.name,
+              notes: `Uploaded photo: ${category} (${file.name}, ${(processed.fileSize / 1024).toFixed(1)} KB)${
+                shouldBePrimary ? " [Set as Primary Photo]" : ""
+              }`,
+            },
+          });
+
+          records.push(photoRecord);
+        }
+
+        return records;
+      });
+    } catch (dbError) {
+      await deleteStorageKeysWithRetry(savedKeys);
+      throw dbError;
+    }
+
+    const createdPhotos = createdRecords.map((photoRecord) => ({
+      ...photoRecord,
+      createdAt: photoRecord.createdAt.toISOString(),
+      updatedAt: photoRecord.updatedAt.toISOString(),
+      url: `/api/assets/${asset.id}/photos/${photoRecord.id}`,
+      thumbnailUrl: `/api/assets/${asset.id}/photos/${photoRecord.id}?thumb=true`,
+    }));
 
     return NextResponse.json(
       {

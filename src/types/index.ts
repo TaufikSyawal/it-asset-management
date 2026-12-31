@@ -80,9 +80,18 @@ export interface CompanyDTO {
   isActive?: boolean;
   is_active?: boolean;
   _count?: {
-    assets: number;
-    employees: number;
+    assets: number | null;
+    employees: number | null;
   };
+}
+
+export interface AssignedAssetSummary {
+  id: string;
+  assetTag: string;
+  assetName: string;
+  category?: string;
+  status?: string;
+  companyId?: string;
 }
 
 export interface EmployeeDTO {
@@ -94,9 +103,11 @@ export interface EmployeeDTO {
   companyId: string;
   status: string;
   company?: {
+    id?: string;
     code: string;
     name: string;
   };
+  assignedAssets?: AssignedAssetSummary[];
 }
 
 export type PhotoCategory =

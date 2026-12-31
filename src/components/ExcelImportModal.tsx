@@ -20,7 +20,6 @@ export default function ExcelImportModal({
   const [previewData, setPreviewData] = useState<any | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [importResult, setImportResult] = useState<any | null>(null);
-
   if (!isOpen) return null;
 
   const handleFileChange = async (selectedFile: File) => {

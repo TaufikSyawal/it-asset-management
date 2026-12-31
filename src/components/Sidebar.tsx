@@ -511,7 +511,7 @@ export default function Sidebar({
 
   return (
     <aside
-      className={`bg-slate-900 text-slate-300 flex flex-col border-r border-slate-800 transition-all duration-300 z-30 shrink-0 select-none ${
+      className={`h-full min-h-0 bg-slate-900 text-slate-300 flex flex-col border-r border-slate-800 transition-all duration-300 z-30 shrink-0 select-none ${
         collapsed ? "w-18" : "w-64"
       }`}
     >
@@ -542,7 +542,7 @@ export default function Sidebar({
       </div>
 
       {/* Navigation Groups */}
-      <div className="flex-1 overflow-y-auto py-4 px-2 space-y-6">
+      <div className="flex-1 min-h-0 overflow-y-auto py-4 px-2 space-y-6">
         {navGroups.map((group, gIdx) => (
           <div key={gIdx} className="space-y-1">
             {!collapsed && (

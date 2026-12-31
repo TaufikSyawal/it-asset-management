@@ -202,7 +202,7 @@ export async function getAssets(filters: AssetFilters): Promise<AssetsQueryResul
         `,
           { count: "exact" }
         )
-        .eq("is_archived", false);
+        .eq("is_archived", filters.status === "ARCHIVED");
 
       if (filters.companyId && filters.companyId !== "ALL") {
         query = query.eq("company_id", filters.companyId);
@@ -221,7 +221,7 @@ export async function getAssets(filters: AssetFilters): Promise<AssetsQueryResul
       }
       if (filters.search && filters.search.trim()) {
         const s = `%${filters.search.trim()}%`;
-        query = query.or(`asset_name.ilike.${s},asset_tag.ilike.${s},model.ilike.${s},serial_number.ilike.${s}`);
+        query = query.or(`asset_name.ilike.${s},asset_tag.ilike.${s},model.ilike.${s},cpu.ilike.${s},ram.ilike.${s},serial_number.ilike.${s},laptop_code.ilike.${s},location.ilike.${s},username.ilike.${s},assignedEmployee.name.ilike.${s}`);
       }
 
       query = query.order("created_at", { ascending: false }).range(from, to);
@@ -234,7 +234,7 @@ export async function getAssets(filters: AssetFilters): Promise<AssetsQueryResul
         let fallbackQuery = supabase
           .from("assets_view")
           .select("*, company:companies (id, code, name)", { count: "exact" })
-          .eq("is_archived", false);
+          .eq("is_archived", filters.status === "ARCHIVED");
 
         if (filters.companyId && filters.companyId !== "ALL") {
           fallbackQuery = fallbackQuery.eq("company_id", filters.companyId);
@@ -253,7 +253,7 @@ export async function getAssets(filters: AssetFilters): Promise<AssetsQueryResul
         }
         if (filters.search && filters.search.trim()) {
           const s = `%${filters.search.trim()}%`;
-          fallbackQuery = fallbackQuery.or(`asset_name.ilike.${s},asset_tag.ilike.${s},model.ilike.${s},serial_number.ilike.${s}`);
+          fallbackQuery = fallbackQuery.or(`asset_name.ilike.${s},asset_tag.ilike.${s},model.ilike.${s},cpu.ilike.${s},ram.ilike.${s},serial_number.ilike.${s},laptop_code.ilike.${s},location.ilike.${s},username.ilike.${s},assignedEmployee.name.ilike.${s}`);
         }
 
         fallbackQuery = fallbackQuery.order("created_at", { ascending: false }).range(from, to);
@@ -263,7 +263,15 @@ export async function getAssets(filters: AssetFilters): Promise<AssetsQueryResul
           data = fb.data;
           count = fb.count;
           error = null;
+        } else {
+          throw new Error(
+            `Supabase asset queries failed: ${fb.error?.message || "fallback query returned no data"}`
+          );
         }
+      }
+
+      if (!error && data === null) {
+        throw new Error("Supabase asset query returned no data.");
       }
 
       const total = count || 0;
@@ -293,31 +301,27 @@ export async function getAssets(filters: AssetFilters): Promise<AssetsQueryResul
     if (filters.status && filters.status !== "ALL") params.set("status", filters.status);
     if (filters.category && filters.category !== "ALL") params.set("category", filters.category);
     if (filters.isDuplicateTag) params.set("isDuplicateTag", "true");
+    if (filters.needsAttention) params.set("needsAttention", "true");
     params.set("page", String(page));
     params.set("limit", String(limit));
 
     const res = await fetch(`/api/assets?${params.toString()}`);
-    if (res.ok) {
-      const json = await res.json();
-      return {
-        assets: json.assets || [],
-        total: json.total || 0,
-        page: json.page || 1,
-        totalPages: json.totalPages || 1,
-        stats: json.stats || createEmptyStats(),
-      };
+    if (!res.ok) {
+      throw new Error(`API asset fallback failed with status ${res.status}.`);
     }
+
+    const json = await res.json();
+    return {
+      assets: json.assets || [],
+      total: json.total || 0,
+      page: json.page || 1,
+      totalPages: json.totalPages || 1,
+      stats: json.stats || createEmptyStats(),
+    };
   } catch (err) {
     console.warn("Local fallback /api/assets error:", err);
+    throw err;
   }
-
-  return {
-    assets: [],
-    total: 0,
-    page: 1,
-    totalPages: 1,
-    stats: createEmptyStats(),
-  };
 }
 
 /**
@@ -383,10 +387,34 @@ export async function createAsset(payload: any): Promise<{ asset: AssetDTO | nul
   if (isSupabaseConfigured()) {
     try {
       const assetId = `ast_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+      const assetTag = payload.assetTag.trim();
+      const { data: existingAsset, error: duplicateCheckError } = await supabase
+        .from("assets")
+        .select("id")
+        .eq("asset_tag", assetTag)
+        .eq("is_archived", false)
+        .limit(1)
+        .maybeSingle();
+
+      if (duplicateCheckError) {
+        return { asset: null, error: duplicateCheckError.message };
+      }
+
+      if (existingAsset) {
+        const { error: duplicateFlagError } = await supabase
+          .from("assets")
+          .update({ is_duplicate_tag: true })
+          .eq("id", existingAsset.id);
+
+        if (duplicateFlagError) {
+          return { asset: null, error: duplicateFlagError.message };
+        }
+      }
+
       const insertData = {
         id: assetId,
-        asset_tag: payload.assetTag.trim(),
-        is_duplicate_tag: !!payload.isDuplicateTag,
+        asset_tag: assetTag,
+        is_duplicate_tag: !!existingAsset,
         asset_name: payload.assetName.trim(),
         company_id: payload.companyId,
         category: payload.category,
@@ -400,8 +428,8 @@ export async function createAsset(payload: any): Promise<{ asset: AssetDTO | nul
         assigned_employee_id: payload.assignedEmployeeId || null,
         location: payload.location.trim(),
         purchase_date: payload.purchaseDate || null,
-        purchase_cost: payload.purchaseCost ? Number(payload.purchaseCost) : null,
-        useful_life_months: payload.usefulLifeMonths ? Number(payload.usefulLifeMonths) : null,
+        purchase_cost: payload.purchaseCost !== null && payload.purchaseCost !== undefined && payload.purchaseCost !== "" ? Number(payload.purchaseCost) : null,
+        useful_life_months: payload.usefulLifeMonths !== null && payload.usefulLifeMonths !== undefined && payload.usefulLifeMonths !== "" ? Number(payload.usefulLifeMonths) : null,
         depreciation_method: payload.depreciationMethod || "STRAIGHT_LINE",
         laptop_code: payload.laptopCode?.trim() || null,
         laptop_account: payload.laptopAccount?.trim() || null,
@@ -415,15 +443,6 @@ export async function createAsset(payload: any): Promise<{ asset: AssetDTO | nul
       if (error) {
         return { asset: null, error: error.message };
       }
-
-      // Add audit history log
-      await supabase.from("asset_histories").insert({
-        id: `hst_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
-        asset_id: assetId,
-        action: "CREATE",
-        changes: insertData,
-        notes: "Asset registered into inventory",
-      });
 
       const fullAsset = await getAssetById(assetId);
       return { asset: fullAsset, error: null };
@@ -471,8 +490,8 @@ export async function updateAsset(id: string, payload: any): Promise<{ asset: As
       if (payload.assignedEmployeeId !== undefined) updateData.assigned_employee_id = payload.assignedEmployeeId || null;
       if (payload.location !== undefined) updateData.location = payload.location.trim();
       if (payload.purchaseDate !== undefined) updateData.purchase_date = payload.purchaseDate || null;
-      if (payload.purchaseCost !== undefined) updateData.purchase_cost = payload.purchaseCost ? Number(payload.purchaseCost) : null;
-      if (payload.usefulLifeMonths !== undefined) updateData.useful_life_months = payload.usefulLifeMonths ? Number(payload.usefulLifeMonths) : null;
+      if (payload.purchaseCost !== undefined) updateData.purchase_cost = payload.purchaseCost !== null && payload.purchaseCost !== "" ? Number(payload.purchaseCost) : null;
+      if (payload.usefulLifeMonths !== undefined) updateData.useful_life_months = payload.usefulLifeMonths !== null && payload.usefulLifeMonths !== "" ? Number(payload.usefulLifeMonths) : null;
       if (payload.depreciationMethod !== undefined) updateData.depreciation_method = payload.depreciationMethod;
       if (payload.laptopCode !== undefined) updateData.laptop_code = payload.laptopCode?.trim() || null;
       if (payload.laptopAccount !== undefined) updateData.laptop_account = payload.laptopAccount?.trim() || null;
@@ -483,15 +502,6 @@ export async function updateAsset(id: string, payload: any): Promise<{ asset: As
       if (error) {
         return { asset: null, error: error.message };
       }
-
-      // Record audit log
-      await supabase.from("asset_histories").insert({
-        id: `hst_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
-        asset_id: id,
-        action: "UPDATE",
-        changes: updateData,
-        notes: "Asset specifications updated",
-      });
 
       const updated = await getAssetById(id);
       return { asset: updated, error: null };
@@ -531,13 +541,6 @@ export async function archiveAsset(id: string): Promise<{ success: boolean; erro
       if (error) {
         return { success: false, error: error.message };
       }
-
-      await supabase.from("asset_histories").insert({
-        id: `hst_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
-        asset_id: id,
-        action: "ARCHIVE",
-        notes: "Asset soft-archived from active inventory",
-      });
 
       return { success: true, error: null };
     } catch (err: any) {
@@ -784,6 +787,8 @@ export async function computeStats(companyId?: string): Promise<DashboardStats> 
 export async function getAuditLogs(filters?: { companyId?: string; limit?: number }): Promise<any[]> {
   if (isSupabaseConfigured()) {
     try {
+      const companyId = filters?.companyId && filters.companyId !== "ALL" ? filters.companyId : undefined;
+      const assetRelation = companyId ? "asset:assets!inner" : "asset:assets";
       let query = supabase
         .from("asset_histories")
         .select(`
@@ -793,7 +798,7 @@ export async function getAuditLogs(filters?: { companyId?: string; limit?: numbe
           notes,
           performed_by,
           created_at,
-          asset:assets (
+          ${assetRelation} (
             id,
             asset_tag,
             asset_name,
@@ -802,6 +807,10 @@ export async function getAuditLogs(filters?: { companyId?: string; limit?: numbe
         `)
         .order("created_at", { ascending: false })
         .limit(filters?.limit || 100);
+
+      if (companyId) {
+        query = query.eq("asset.company_id", companyId);
+      }
 
       const { data, error } = await query;
       if (error) {

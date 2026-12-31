@@ -1,29 +1,31 @@
 "use client";
 
 import React, { useState } from "react";
-import { EmployeeDTO, AssetDTO, CompanyDTO, UserRole } from "@/types";
+import { EmployeeDTO, CompanyDTO, UserRole } from "@/types";
 import { Users, Building, Laptop, Mail, Search, Plus, UserCheck, X, AlertCircle, Pencil, UserX, RotateCcw } from "lucide-react";
 import { ROLE_PERMISSIONS } from "@/lib/permissions";
 import { createEmployee, updateEmployee } from "@/services/employeeService";
 
 interface EmployeesViewProps {
   employees: EmployeeDTO[];
-  assets: AssetDTO[];
   companies: CompanyDTO[];
   currentRole: UserRole;
-  onViewAssetDetails: (asset: AssetDTO) => void;
+  onViewAssetDetails: (assetId: string) => void;
   onAssignToEmployee: (employeeId: string) => void;
   onRefreshMetadata: () => void;
+  error?: string | null;
+  onRetry?: () => void;
 }
 
 export default function EmployeesView({
   employees,
-  assets,
   companies,
   currentRole,
   onViewAssetDetails,
   onAssignToEmployee,
   onRefreshMetadata,
+  error: loadError,
+  onRetry,
 }: EmployeesViewProps) {
   const [search, setSearch] = useState("");
   const [companyFilter, setCompanyFilter] = useState("ALL");
@@ -178,8 +180,25 @@ export default function EmployeesView({
         </div>
       </div>
 
-      {/* Employee Cards Grid or Empty State */}
-      {filteredEmployees.length === 0 ? (
+      {/* Employee Cards Grid, Error State, or Empty State */}
+      {loadError ? (
+        <div className="p-12 text-center bg-white border border-rose-200 rounded-2xl shadow-2xs">
+          <div className="w-12 h-12 bg-rose-50 rounded-full flex items-center justify-center mx-auto mb-3 text-rose-600">
+            <AlertCircle className="w-6 h-6" />
+          </div>
+          <h3 className="text-sm font-bold text-slate-800">Unable to Load Personnel</h3>
+          <p className="text-xs text-slate-500 max-w-sm mx-auto mt-1 mb-4">{loadError}</p>
+          {onRetry && (
+            <button
+              onClick={onRetry}
+              className="px-3 py-1.5 bg-brand-600 hover:bg-brand-700 text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 shadow-2xs transition-colors"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Retry</span>
+            </button>
+          )}
+        </div>
+      ) : filteredEmployees.length === 0 ? (
         <div className="p-12 text-center bg-white border border-slate-200 rounded-2xl shadow-2xs">
           <div className="w-12 h-12 bg-slate-100 rounded-full flex items-center justify-center mx-auto mb-3 text-slate-400">
             <Users className="w-6 h-6" />
@@ -203,7 +222,7 @@ export default function EmployeesView({
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {filteredEmployees.map((emp) => {
-            const assignedDevices = assets.filter((a) => a.assignedEmployeeId === emp.id);
+            const assignedDevices = emp.assignedAssets ?? [];
 
             return (
               <div
@@ -287,7 +306,7 @@ export default function EmployeesView({
                       {assignedDevices.map((dev) => (
                         <div
                           key={dev.id}
-                          onClick={() => onViewAssetDetails(dev)}
+                          onClick={() => onViewAssetDetails(dev.id)}
                           className="p-2 bg-slate-50 hover:bg-slate-100 rounded-lg border border-slate-100 flex items-center justify-between text-xs cursor-pointer transition-colors"
                         >
                           <div className="flex items-center gap-2 truncate">

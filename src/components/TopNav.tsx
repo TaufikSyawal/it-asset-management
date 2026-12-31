@@ -183,7 +183,7 @@ export default function TopNav({
                 >
                   <span className="w-1.5 h-1.5 rounded-full bg-brand-500" />
                   <span>{comp.code}</span>
-                  {comp._count?.assets !== undefined && (
+                  {typeof comp._count?.assets === "number" && (
                     <span className="text-[10px] bg-slate-200/80 text-slate-700 font-bold px-1.5 py-0.2 rounded-full">
                       {comp._count.assets}
                     </span>

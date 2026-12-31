@@ -47,20 +47,29 @@ export default function AssetAssignModal({
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [savedAssignmentAssetId, setSavedAssignmentAssetId] = useState<string | null>(null);
 
   const fileInputRef = React.useRef<HTMLInputElement>(null);
   const cameraInputRef = React.useRef<HTMLInputElement>(null);
 
-  // Sync initial action type or asset
+  // Sync initial action type or asset and reset stale form state on open
   React.useEffect(() => {
     if (isOpen) {
-      if (initialActionType) setActionType(initialActionType);
+      setActionType(initialActionType || "ASSIGN");
       if (asset) setSelectedAssetId(asset.id);
       else if (allAssets.length > 0) setSelectedAssetId(allAssets[0].id);
-      if (initialEmployeeId) setEmployeeId(initialEmployeeId);
+      else setSelectedAssetId("");
+      setEmployeeId(initialEmployeeId || "");
+      setConditionAtAction("GOOD");
+      setHandoverDocRef("");
+      setNotes("");
+      setPhotoPreview((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return null;
+      });
       setPhotoFile(null);
-      setPhotoPreview(null);
       setError(null);
+      setSavedAssignmentAssetId(null);
     }
   }, [isOpen, initialActionType, asset, allAssets, initialEmployeeId]);
 
@@ -91,35 +100,52 @@ export default function AssetAssignModal({
     setError(null);
 
     try {
-      const result = await performAssignment({
-        assetId: activeAsset.id,
-        actionType,
-        employeeId: actionType === "RETURN" ? undefined : employeeId,
-        condition: conditionAtAction,
-        handoverDocRef: handoverDocRef.trim() || undefined,
-        notes: notes.trim() || undefined,
-      });
+      let targetAssetId = savedAssignmentAssetId;
 
-      if (!result.success) {
-        throw new Error(result.error || "Assignment operation failed");
+      if (!targetAssetId) {
+        const result = await performAssignment({
+          assetId: activeAsset.id,
+          actionType,
+          employeeId: actionType === "RETURN" || actionType === "REPLACEMENT" ? undefined : employeeId,
+          condition: conditionAtAction,
+          handoverDocRef: handoverDocRef.trim() || undefined,
+          notes: notes.trim() || undefined,
+        });
+
+        if (!result.success) {
+          throw new Error(result.error || "Assignment operation failed");
+        }
+
+        targetAssetId = activeAsset.id;
+        setSavedAssignmentAssetId(targetAssetId);
       }
 
       // If condition photo was attached, upload it and link to this assignment
       if (photoFile) {
-        await uploadAssetPhoto(
-          activeAsset.id,
+        const photoRes = await uploadAssetPhoto(
+          targetAssetId,
           photoFile,
           actionType === "RETURN" ? "RETURN" : "HANDOVER",
           `Condition documented during ${actionType} (${conditionAtAction})${
             handoverDocRef ? ` Ref: ${handoverDocRef}` : ""
           }`
         );
+        if (photoRes?.error) {
+          onSuccess();
+          setError(`Assignment saved, but photo upload failed: ${photoRes.error}`);
+          return;
+        }
       }
 
       onSuccess();
       onClose();
     } catch (err: any) {
-      setError(err.message || "An error occurred");
+      if (savedAssignmentAssetId) {
+        onSuccess();
+        setError(`Assignment saved, but photo upload failed: ${err?.message || "Upload error"}`);
+      } else {
+        setError(err.message || "An error occurred");
+      }
     } finally {
       setLoading(false);
     }
@@ -152,7 +178,7 @@ export default function AssetAssignModal({
         </div>
 
         {/* Target Asset Selector if opened globally without an active asset */}
-        {!asset && allAssets.length > 0 && (
+        {!asset && (allAssets.length > 0 || initialEmployeeId) && (
           <div className="px-6 py-3 bg-slate-100/70 border-b border-slate-200">
             <label className="block text-xs font-semibold text-slate-700 mb-1">
               Select Target Asset *
@@ -162,6 +188,7 @@ export default function AssetAssignModal({
               onChange={(e) => setSelectedAssetId(e.target.value)}
               className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-medium focus:ring-2 focus:ring-brand-500 focus:outline-hidden"
             >
+              {allAssets.length === 0 && <option value="">No available devices found</option>}
               {allAssets.map((a) => (
                 <option key={a.id} value={a.id}>
                   {a.assetTag} • {a.assetName} ({a.company?.code} • {a.assignedEmployee ? `In Use: ${a.assignedEmployee.name}` : "Storage Pool"})
@@ -269,7 +296,7 @@ export default function AssetAssignModal({
                 className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-medium focus:ring-2 focus:ring-brand-500 focus:outline-hidden"
               >
                 <option value="">— Choose an Employee —</option>
-                {employees.filter((e) => e.status !== "INACTIVE").map((emp) => (
+                {employees.filter((e) => e.status === "ACTIVE").map((emp) => (
                   <option key={emp.id} value={emp.id}>
                     {emp.name} ({emp.employeeId} • {emp.company?.code} • {emp.department || "General"})
                   </option>
@@ -405,7 +432,7 @@ export default function AssetAssignModal({
             </button>
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || !activeAsset}
               className="px-4 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-sm shadow-emerald-200 flex items-center gap-1.5 transition-all disabled:opacity-50"
             >
               <UserCheck className="w-3.5 h-3.5" />

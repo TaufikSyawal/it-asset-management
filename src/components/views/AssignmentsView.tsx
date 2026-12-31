@@ -1,20 +1,47 @@
 "use client";
 
-import React, { useState } from "react";
-import { ArrowRightLeft, UserCheck, CornerDownLeft, RefreshCw, FileText, Calendar, Search } from "lucide-react";
-import { CompanyDTO } from "@/types";
+import React, { useState, useEffect, useCallback } from "react";
+import { ArrowRightLeft, Search, AlertCircle, RotateCcw } from "lucide-react";
+import { AssetAssignmentDTO, CompanyDTO } from "@/types";
+import { getAssignments } from "@/services/assignmentService";
 
 interface AssignmentsViewProps {
-  stats: any;
+  stats?: any;
   companies?: CompanyDTO[];
+  selectedCompanyId?: string;
   onViewAssetDetails: (assetId: string) => void;
 }
 
-export default function AssignmentsView({ stats, companies = [], onViewAssetDetails }: AssignmentsViewProps) {
+export default function AssignmentsView({
+  stats,
+  companies = [],
+  selectedCompanyId = "ALL",
+  onViewAssetDetails,
+}: AssignmentsViewProps) {
   const [filterType, setFilterType] = useState<string>("ALL");
   const [search, setSearch] = useState("");
+  const [assignments, setAssignments] = useState<AssetAssignmentDTO[]>(stats?.recentAssignments || []);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
-  const rawList: any[] = stats?.recentAssignments || [];
+  const loadAssignments = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await getAssignments(undefined, 100, selectedCompanyId);
+      setAssignments(data);
+    } catch (err: any) {
+      setError(err?.message || "Failed to load assignment history.");
+    } finally {
+      setLoading(false);
+    }
+  }, [selectedCompanyId]);
+
+  useEffect(() => {
+    loadAssignments();
+  }, [loadAssignments, stats?.recentAssignments]);
+
+  const rawList: any[] = assignments;
 
   const filteredList = rawList.filter((item) => {
     if (filterType !== "ALL" && item.actionType !== filterType) return false;
@@ -104,7 +131,29 @@ export default function AssignmentsView({ stats, companies = [], onViewAssetDeta
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {filteredList.length === 0 ? (
+              {error ? (
+                <tr>
+                  <td colSpan={8} className="py-12 text-center text-xs">
+                    <div className="inline-flex flex-col items-center gap-2 text-rose-700">
+                      <AlertCircle className="w-5 h-5" />
+                      <span>{error}</span>
+                      <button
+                        onClick={loadAssignments}
+                        className="px-3 py-1.5 bg-brand-600 hover:bg-brand-700 text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1.5"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>Retry</span>
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ) : loading && filteredList.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="py-12 text-center text-slate-400 text-xs">
+                    Loading assignment and transfer history...
+                  </td>
+                </tr>
+              ) : filteredList.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="py-12 text-center text-slate-400 text-xs">
                     No assignment or transfer records found matching the filter.
