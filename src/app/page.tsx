@@ -658,6 +658,30 @@ export default function AppShell() {
     setActiveView(view);
   };
 
+  if (
+    isCloudAuthMode() &&
+    authResolved &&
+    (isAuthModalOpen || !authenticatedUser)
+  ) {
+    return (
+      <AuthModal
+        isOpen={true}
+        onSuccess={(user) => {
+          hasRestoredViewRef.current = true;
+          setAuthenticatedUser(user);
+          setCurrentRole(user.role);
+          setIsAuthModalOpen(false);
+          setAuthResolved(true);
+          setActiveView(getDefaultLandingView(user.role));
+          fetchMetadata();
+          fetchAssets();
+          fetchScopedAssets();
+          fetchPendingCount();
+        }}
+      />
+    );
+  }
+
   return (
     <div className="min-h-screen flex bg-[#F5F5F5] text-[#171717] font-sans antialiased print:block print:min-h-0 print:h-auto print:bg-white">
       {/* Desktop Sidebar */}
@@ -1051,22 +1075,6 @@ export default function AppShell() {
       </div>
 
       {/* Global Modals & Drawers */}
-      <AuthModal
-        isOpen={isAuthModalOpen}
-        onSuccess={(user) => {
-          hasRestoredViewRef.current = true;
-          setAuthenticatedUser(user);
-          setCurrentRole(user.role);
-          setIsAuthModalOpen(false);
-          setAuthResolved(true);
-          setActiveView(getDefaultLandingView(user.role));
-          fetchMetadata();
-          fetchAssets();
-          fetchScopedAssets();
-          fetchPendingCount();
-        }}
-      />
-
       <AssetModal
         isOpen={isAssetModalOpen}
         onClose={() => setIsAssetModalOpen(false)}

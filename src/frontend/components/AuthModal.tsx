@@ -1,42 +1,68 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { signIn, signUp, requestPasswordReset, setNewPassword } from "@/frontend/services/authService";
-import { getAuthLinkType } from "@/frontend/services/authService";
+import {
+  signIn,
+  requestPasswordReset,
+  setNewPassword,
+  getAuthLinkType,
+} from "@/frontend/services/authService";
 import { UserSession } from "@/shared/types";
-import { Shield, Lock, Mail, AlertCircle, ArrowRight, CheckCircle2, User, KeyRound, Clock, ArrowLeft } from "lucide-react";
+import {
+  Mail,
+  Lock,
+  Eye,
+  EyeOff,
+  ArrowRight,
+  ArrowLeft,
+  AlertCircle,
+  CheckCircle2,
+} from "lucide-react";
 
 interface AuthModalProps {
   isOpen: boolean;
   onSuccess: (user: UserSession) => void;
+  localModeBanner?: boolean;
+  onReturnToWorkspace?: () => void;
 }
 
-type AuthMode = "SIGN_IN" | "SIGN_UP" | "FORGOT_PASSWORD" | "REGISTRATION_SUCCESS" | "SET_PASSWORD";
+type AuthMode = "SIGN_IN" | "FORGOT_PASSWORD" | "SET_PASSWORD";
 
-// Feature Guard: Keep Sign Up disabled in production until backend authorization and approval safeguards are successfully applied and verified
-const IS_SIGN_UP_ENABLED = false;
-
-export default function AuthModal({ isOpen, onSuccess }: AuthModalProps) {
+export default function AuthModal({
+  isOpen,
+  onSuccess,
+  localModeBanner = false,
+  onReturnToWorkspace,
+}: AuthModalProps) {
   // An invite or recovery link opens the Set Password form first
   const [linkType] = useState(() => getAuthLinkType());
-  const [mode, setMode] = useState<AuthMode>(() => (getAuthLinkType() ? "SET_PASSWORD" : "SIGN_IN"));
-  
+  const [mode, setMode] = useState<AuthMode>(() =>
+    getAuthLinkType() ? "SET_PASSWORD" : "SIGN_IN"
+  );
+
   // Form fields
-  const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  
+
+  // Password visibility toggles
+  const [showPassword, setShowPassword] = useState(false);
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+
   // Status states
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [infoMessage, setInfoMessage] = useState<string | null>(null);
   const [cooldown, setCooldown] = useState(false);
 
-  // Clear sensitive password fields whenever modal opens or closes
+  // Clear sensitive password fields whenever modal/view opens or closes
   useEffect(() => {
     setPassword("");
     setConfirmPassword("");
+    setShowPassword(false);
+    setShowNewPassword(false);
+    setShowConfirmPassword(false);
     if (!isOpen) {
       setError(null);
       setInfoMessage(null);
@@ -50,30 +76,43 @@ export default function AuthModal({ isOpen, onSuccess }: AuthModalProps) {
     setInfoMessage(null);
     setPassword("");
     setConfirmPassword("");
+    setShowPassword(false);
+    setShowNewPassword(false);
+    setShowConfirmPassword(false);
   };
 
   const switchMode = (newMode: AuthMode) => {
-    if (newMode === "SIGN_UP" && !IS_SIGN_UP_ENABLED) return;
     resetForm();
     setMode(newMode);
   };
 
   const handleSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (cooldown) return;
+    if (cooldown || loading) return;
+
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail || !trimmedEmail.includes("@") || !password) {
+      setError("Invalid email or password. Please check your credentials.");
+      return;
+    }
+
     setError(null);
+    setInfoMessage(null);
     setLoading(true);
 
     try {
-      const res = await signIn({ email, password });
+      const res = await signIn({ email: trimmedEmail, password });
       if (res.error || !res.user) {
-        setError(res.error || "Authentication failed. Please verify your credentials.");
+        setError(
+          res.error || "Invalid email or password. Please check your credentials."
+        );
         // Apply temporary client-side cooldown to mitigate rapid-fire brute-force attempts
         setCooldown(true);
         setTimeout(() => setCooldown(false), 2000);
       } else {
         setPassword("");
         setConfirmPassword("");
+        setShowPassword(false);
         onSuccess(res.user);
       }
     } catch (err: any) {
@@ -83,66 +122,14 @@ export default function AuthModal({ isOpen, onSuccess }: AuthModalProps) {
     }
   };
 
-  const handleSignUp = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (cooldown) return;
-    setError(null);
-
-    // Client-side validations
-    if (!name.trim() || name.trim().length < 2) {
-      setError("Please enter your full name (minimum 2 characters).");
-      return;
-    }
-
-    if (!email.trim() || !email.includes("@")) {
-      setError("Please enter a valid corporate email address.");
-      return;
-    }
-
-    if (!password || password.length < 6) {
-      setError("Password must be at least 6 characters in length.");
-      return;
-    }
-
-    if (password !== confirmPassword) {
-      setError("Password confirmation does not match.");
-      return;
-    }
-
-    setLoading(true);
-
-    try {
-      const res = await signUp({
-        name: name.trim(),
-        email: email.trim(),
-        password,
-      });
-
-      if (res.error) {
-        setError(res.error);
-        setCooldown(true);
-        setTimeout(() => setCooldown(false), 2500);
-      } else {
-        setPassword("");
-        setConfirmPassword("");
-        setInfoMessage(res.message || "Registration submitted successfully!");
-        setMode("REGISTRATION_SUCCESS");
-      }
-    } catch (err: any) {
-      setError(err.message || "Registration failed. Please try again later.");
-    } finally {
-      setLoading(false);
-    }
-  };
-
   const handleForgotPassword = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (cooldown) return;
+    if (cooldown || loading) return;
     setError(null);
     setInfoMessage(null);
 
     if (!email.trim() || !email.includes("@")) {
-      setError("Please enter your registered corporate email address.");
+      setError("Enter a valid corporate email address.");
       return;
     }
 
@@ -153,7 +140,10 @@ export default function AuthModal({ isOpen, onSuccess }: AuthModalProps) {
       if (res.error) {
         setError(res.error);
       } else {
-        setInfoMessage(res.message || "Password recovery instructions have been sent to your email.");
+        setInfoMessage(
+          res.message ||
+            "Recovery link sent. Check your corporate inbox to continue."
+        );
       }
     } catch (err: any) {
       setError(err.message || "Failed to process password recovery request.");
@@ -164,15 +154,16 @@ export default function AuthModal({ isOpen, onSuccess }: AuthModalProps) {
 
   const handleSetPassword = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
     setError(null);
     setInfoMessage(null);
 
     if (password.length < 8) {
-      setError("The password must have at least 8 characters.");
+      setError("Password must be at least 8 characters long.");
       return;
     }
     if (password !== confirmPassword) {
-      setError("The two passwords do not match.");
+      setError("Passwords do not match. Please re-enter.");
       return;
     }
 
@@ -184,10 +175,9 @@ export default function AuthModal({ isOpen, onSuccess }: AuthModalProps) {
         return;
       }
       if (res.email) setEmail(res.email);
-      setPassword("");
-      setConfirmPassword("");
+      resetForm();
       setMode("SIGN_IN");
-      setInfoMessage("Your password is set. Sign in with your new password.");
+      setInfoMessage("Password updated. Sign in with your new credentials.");
     } catch (err: any) {
       setError(err.message || "Failed to set the new password.");
     } finally {
@@ -196,435 +186,494 @@ export default function AuthModal({ isOpen, onSuccess }: AuthModalProps) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/80 backdrop-blur-sm animate-fade-in">
-      <div className="relative w-full max-w-md bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden">
-        {/* Header Banner */}
-        <div className="bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 p-6 text-white text-center relative overflow-hidden">
-          <div className="absolute top-0 right-0 -mt-4 -mr-4 w-28 h-28 bg-brand-500/10 rounded-full blur-xl" />
-          <div className="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-brand-600/30 border border-brand-400/40 text-brand-400 mb-3 shadow-inner">
-            <Shield className="w-6 h-6" />
-          </div>
-          <h2 className="text-xl font-bold tracking-tight">IT Asset Management System</h2>
-          <p className="text-xs text-slate-300 mt-1 font-medium">
-            Authorized Enterprise Access • GMD | GMC | TEL | RCI
-          </p>
+    <div className="min-h-screen grid grid-cols-1 lg:grid-cols-12 bg-[#F5F5F5] text-[#171717] antialiased selection:bg-[#F5E9EC] selection:text-[#5A0A1B]">
+      {/* Left Brand Rail (42% / 5 of 12 cols on desktop, compact header on mobile) */}
+      <aside className="lg:col-span-5 relative bg-[#5B0017] text-white flex flex-col justify-between px-6 py-6 sm:px-10 sm:py-8 lg:px-12 lg:py-12 overflow-hidden">
+        {/* Subtle architectural grid lines at 6% opacity */}
+        <svg
+          className="pointer-events-none absolute inset-0 w-full h-full"
+          aria-hidden="true"
+        >
+          <defs>
+            <pattern
+              id="arch-grid"
+              width="40"
+              height="40"
+              patternUnits="userSpaceOnUse"
+            >
+              <path
+                d="M 40 0 L 0 0 0 40"
+                fill="none"
+                stroke="#FFFFFF"
+                strokeOpacity="0.06"
+                strokeWidth="1"
+              />
+            </pattern>
+          </defs>
+          <rect width="100%" height="100%" fill="url(#arch-grid)" />
+        </svg>
 
-          {/* Mode Switch Tabs (for Sign In vs Sign Up) */}
-          {mode !== "REGISTRATION_SUCCESS" && IS_SIGN_UP_ENABLED && (
-            <div className="flex bg-slate-800/80 p-1 rounded-xl mt-4 border border-slate-700/60 text-xs">
-              <button
-                type="button"
-                onClick={() => switchMode("SIGN_IN")}
-                className={`flex-1 py-1.5 font-semibold rounded-lg transition-all ${
-                  mode === "SIGN_IN" || mode === "FORGOT_PASSWORD"
-                    ? "bg-brand-600 text-white shadow-sm"
-                    : "text-slate-400 hover:text-slate-200"
-                }`}
-              >
-                Sign In
-              </button>
-              <button
-                type="button"
-                onClick={() => switchMode("SIGN_UP")}
-                className={`flex-1 py-1.5 font-semibold rounded-lg transition-all ${
-                  mode === "SIGN_UP"
-                    ? "bg-brand-600 text-white shadow-sm"
-                    : "text-slate-400 hover:text-slate-200"
-                }`}
-              >
-                Create Account
-              </button>
-            </div>
-          )}
+        {/* Top Brand Mark */}
+        <div className="relative z-10 flex items-center gap-3">
+          <div className="w-10 h-10 rounded-md bg-white/10 border border-white/15 flex items-center justify-center shrink-0">
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              aria-hidden="true"
+            >
+              <path
+                d="M12 2.5L20.5 7.25V16.75L12 21.5L3.5 16.75V7.25L12 2.5Z"
+                stroke="#FFFFFF"
+                strokeWidth="1.75"
+                strokeLinejoin="round"
+              />
+              <path
+                d="M12 21.5V12M12 12L20.5 7.25M12 12L3.5 7.25"
+                stroke="#FFFFFF"
+                strokeWidth="1.5"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </div>
+          <div className="flex flex-col">
+            <span className="text-[18px] leading-[24px] font-semibold text-white tracking-[-0.01em]">
+              ITAM
+            </span>
+            <span className="text-[13px] leading-[18px] text-white/80">
+              IT Asset Management
+            </span>
+          </div>
         </div>
 
-        {/* Form Body */}
-        <div className="p-6">
-          {/* Error Alert */}
-          {error && (
-            <div className="mb-4 p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-start gap-2 animate-shake">
-              <AlertCircle className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
-              <div className="flex-1">
-                <span className="font-semibold block mb-0.5">Authentication Notice</span>
-                <span className="leading-relaxed">{error}</span>
-              </div>
+        {/* Middle Editorial Statement */}
+        <div className="relative z-10 my-8 lg:my-0 max-w-md hidden sm:block">
+          <h1 className="text-[28px] leading-[34px] lg:text-[36px] lg:leading-[42px] tracking-[-0.02em] font-semibold text-white">
+            Unified asset governance across group entities.
+          </h1>
+          <p className="mt-4 text-[14px] leading-[22px] text-white/80">
+            Centralized hardware inventory, custody tracking, financial
+            valuation, and physical stock opname across group entities.
+          </p>
+        </div>
+
+        {/* Bottom Entity Pills & Quiet Footer */}
+        <div className="relative z-10 flex flex-col gap-4 mt-6 lg:mt-0">
+          <div
+            className="flex flex-wrap items-center gap-2"
+            aria-label="Supported corporate entities"
+          >
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-white/10 border border-white/15 text-xs font-medium text-white tabular-nums">
+              <span
+                className="w-1.5 h-1.5 rounded-full bg-[#1BB17D]"
+                aria-hidden="true"
+              />
+              RCI
+            </span>
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-white/10 border border-white/15 text-xs font-medium text-white tabular-nums">
+              <span
+                className="w-1.5 h-1.5 rounded-full bg-[#E51227]"
+                aria-hidden="true"
+              />
+              GMD
+            </span>
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-white/10 border border-white/15 text-xs font-medium text-white tabular-nums">
+              <span
+                className="w-1.5 h-1.5 rounded-full bg-[#CED7E4]"
+                aria-hidden="true"
+              />
+              GMC
+            </span>
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-white/10 border border-white/15 text-xs font-medium text-white tabular-nums">
+              <span
+                className="w-1.5 h-1.5 rounded-full bg-[#FECD45]"
+                aria-hidden="true"
+              />
+              TEL
+            </span>
+          </div>
+          <p className="text-xs font-medium text-white/75">
+            Internal Corporate Access · Role-Based Governance
+          </p>
+        </div>
+      </aside>
+
+      {/* Right Auth Workspace (58% / 7 of 12 cols on desktop) */}
+      <main className="lg:col-span-7 bg-[#F5F5F5] flex flex-col items-center justify-center px-4 py-10 sm:px-8 sm:py-12">
+        <div className="w-full max-w-[420px] flex flex-col gap-4">
+          {localModeBanner && (
+            <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-md bg-white border border-[#E5E5E5] text-xs text-[#525252]">
+              <span>
+                Local PostgreSQL dev mode active (cloud sign-in disabled).
+              </span>
+              {onReturnToWorkspace && (
+                <button
+                  type="button"
+                  onClick={onReturnToWorkspace}
+                  className="font-medium text-[#5B0017] hover:text-[#881237] whitespace-nowrap shrink-0"
+                >
+                  Open workspace
+                </button>
+              )}
             </div>
           )}
 
-          {/* Info Alert */}
-          {infoMessage && mode !== "REGISTRATION_SUCCESS" && (
-            <div className="mb-4 p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-start gap-2">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-              <span className="leading-relaxed">{infoMessage}</span>
-            </div>
-          )}
-
-          {/* 1. SIGN IN FORM */}
-          {mode === "SIGN_IN" && (
-            <form onSubmit={handleSignIn} className="space-y-4">
+          {/* Auth Card */}
+          <section
+            className="bg-white border border-[#E5E5E5] rounded-[10px] p-6 sm:p-8 shadow-sm"
+            aria-label="Authentication"
+          >
+            {/* VIEW 1: SIGN IN */}
+            {mode === "SIGN_IN" && (
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Corporate Email Address
-                </label>
-                <div className="relative">
-                  <Mail className="absolute left-3 top-2.5 w-4 h-4 text-slate-400" />
-                  <input
-                    type="email"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="name@company.com"
-                    className="w-full pl-9 pr-3 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-brand-500 bg-slate-50/50"
-                  />
+                <header className="mb-6">
+                  <h2 className="text-[18px] leading-[24px] tracking-[-0.01em] font-semibold text-[#171717]">
+                    Sign in to your account
+                  </h2>
+                  <p className="mt-1.5 text-[13px] leading-[18px] text-[#525252]">
+                    Use your corporate email and password to continue.
+                  </p>
+                </header>
+
+                {error && (
+                  <div
+                    className="mb-5 flex items-start gap-2.5 px-3.5 py-3 rounded-md bg-[#FFEDEB] border border-[#E51227]/20 text-[#930012]"
+                    role="alert"
+                  >
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span className="text-[13px] leading-[18px]">{error}</span>
+                  </div>
+                )}
+
+                {infoMessage && (
+                  <div
+                    className="mb-5 flex items-start gap-2.5 px-3.5 py-3 rounded-md bg-[#EBF9F4] border border-[#097350]/20 text-[#097350]"
+                    role="status"
+                  >
+                    <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span className="text-[13px] leading-[18px]">
+                      {infoMessage}
+                    </span>
+                  </div>
+                )}
+
+                <form
+                  onSubmit={handleSignIn}
+                  className="flex flex-col gap-4"
+                  noValidate
+                >
+                  <div className="flex flex-col gap-1.5">
+                    <label
+                      htmlFor="signin-email"
+                      className="text-[13px] leading-[18px] font-medium text-[#171717]"
+                    >
+                      Corporate email
+                    </label>
+                    <div className="relative flex items-center">
+                      <Mail className="w-4 h-4 text-[#737373] absolute left-3 pointer-events-none" />
+                      <input
+                        id="signin-email"
+                        name="email"
+                        type="email"
+                        autoComplete="email"
+                        required
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        placeholder="name@company.com"
+                        className="w-full h-10 pl-9 pr-3 rounded-md bg-white border border-[#E5E5E5] text-[14px] text-[#171717] placeholder:text-[#737373] focus:outline-none focus:border-[#5B0017] focus:ring-1 focus:ring-[#5B0017] transition-colors"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col gap-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <label
+                        htmlFor="signin-password"
+                        className="text-[13px] leading-[18px] font-medium text-[#171717]"
+                      >
+                        Password
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => switchMode("FORGOT_PASSWORD")}
+                        className="text-xs font-medium text-[#5B0017] hover:text-[#881237] focus:outline-none focus:underline rounded-sm transition-colors"
+                      >
+                        Forgot password?
+                      </button>
+                    </div>
+                    <div className="relative flex items-center">
+                      <Lock className="w-4 h-4 text-[#737373] absolute left-3 pointer-events-none" />
+                      <input
+                        id="signin-password"
+                        name="password"
+                        type={showPassword ? "text" : "password"}
+                        autoComplete="current-password"
+                        required
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="Enter your password"
+                        className="w-full h-10 pl-9 pr-10 rounded-md bg-white border border-[#E5E5E5] text-[14px] text-[#171717] placeholder:text-[#737373] focus:outline-none focus:border-[#5B0017] focus:ring-1 focus:ring-[#5B0017] transition-colors"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((prev) => !prev)}
+                        aria-label={
+                          showPassword ? "Hide password" : "Show password"
+                        }
+                        className="absolute right-2.5 p-1 rounded text-[#737373] hover:text-[#171717] focus:outline-none focus:text-[#5B0017]"
+                      >
+                        {showPassword ? (
+                          <EyeOff className="w-4 h-4" />
+                        ) : (
+                          <Eye className="w-4 h-4" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={loading || cooldown}
+                    className="mt-2 w-full h-10 px-4 rounded-md bg-[#5B0017] hover:bg-[#881237] disabled:opacity-50 text-white text-[13px] font-medium inline-flex items-center justify-center gap-2 focus:outline-none focus:ring-2 focus:ring-[#5B0017] focus:ring-offset-2 transition-colors"
+                  >
+                    <span>{loading ? "Signing in..." : "Sign in"}</span>
+                    {!loading && <ArrowRight className="w-4 h-4" />}
+                  </button>
+                </form>
+
+                <div className="mt-6 pt-5 border-t border-[#F0F0F0]">
+                  <p className="text-xs leading-[18px] text-[#737373]">
+                    Accounts are provisioned by your Super Admin. Contact IT
+                    Operations if you need access.
+                  </p>
                 </div>
               </div>
+            )}
 
+            {/* VIEW 2: FORGOT PASSWORD */}
+            {mode === "FORGOT_PASSWORD" && (
               <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="block text-xs font-semibold text-slate-700">
-                    Account Password
-                  </label>
+                <header className="mb-6">
+                  <h2 className="text-[18px] leading-[24px] tracking-[-0.01em] font-semibold text-[#171717]">
+                    Reset your password
+                  </h2>
+                  <p className="mt-1.5 text-[13px] leading-[18px] text-[#525252]">
+                    Enter your corporate email to receive a password recovery
+                    link.
+                  </p>
+                </header>
+
+                {error && (
+                  <div
+                    className="mb-5 flex items-start gap-2.5 px-3.5 py-3 rounded-md bg-[#FFEDEB] border border-[#E51227]/20 text-[#930012]"
+                    role="alert"
+                  >
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span className="text-[13px] leading-[18px]">{error}</span>
+                  </div>
+                )}
+
+                {infoMessage && (
+                  <div
+                    className="mb-5 flex items-start gap-2.5 px-3.5 py-3 rounded-md bg-[#EBF9F4] border border-[#097350]/20 text-[#097350]"
+                    role="status"
+                  >
+                    <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span className="text-[13px] leading-[18px]">
+                      {infoMessage}
+                    </span>
+                  </div>
+                )}
+
+                <form
+                  onSubmit={handleForgotPassword}
+                  className="flex flex-col gap-4"
+                  noValidate
+                >
+                  <div className="flex flex-col gap-1.5">
+                    <label
+                      htmlFor="forgot-email"
+                      className="text-[13px] leading-[18px] font-medium text-[#171717]"
+                    >
+                      Corporate email
+                    </label>
+                    <div className="relative flex items-center">
+                      <Mail className="w-4 h-4 text-[#737373] absolute left-3 pointer-events-none" />
+                      <input
+                        id="forgot-email"
+                        name="email"
+                        type="email"
+                        autoComplete="email"
+                        required
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        placeholder="name@company.com"
+                        className="w-full h-10 pl-9 pr-3 rounded-md bg-white border border-[#E5E5E5] text-[14px] text-[#171717] placeholder:text-[#737373] focus:outline-none focus:border-[#5B0017] focus:ring-1 focus:ring-[#5B0017] transition-colors"
+                      />
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={loading || cooldown}
+                    className="mt-2 w-full h-10 px-4 rounded-md bg-[#5B0017] hover:bg-[#881237] disabled:opacity-50 text-white text-[13px] font-medium inline-flex items-center justify-center gap-2 focus:outline-none focus:ring-2 focus:ring-[#5B0017] focus:ring-offset-2 transition-colors"
+                  >
+                    <span>
+                      {loading ? "Sending..." : "Send recovery link"}
+                    </span>
+                    {!loading && <ArrowRight className="w-4 h-4" />}
+                  </button>
+                </form>
+
+                <div className="mt-6 pt-5 border-t border-[#F0F0F0]">
                   <button
                     type="button"
-                    onClick={() => switchMode("FORGOT_PASSWORD")}
-                    className="text-[11px] font-medium text-brand-600 hover:text-brand-700 hover:underline"
+                    onClick={() => switchMode("SIGN_IN")}
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-[#5B0017] hover:text-[#881237] focus:outline-none focus:underline rounded-sm transition-colors"
                   >
-                    Forgot Password?
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                    <span>Back to sign in</span>
                   </button>
                 </div>
-                <div className="relative">
-                  <Lock className="absolute left-3 top-2.5 w-4 h-4 text-slate-400" />
-                  <input
-                    type="password"
-                    required
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="••••••••••••"
-                    className="w-full pl-9 pr-3 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-brand-500 bg-slate-50/50"
-                  />
-                </div>
               </div>
+            )}
 
-              <button
-                type="submit"
-                disabled={loading || cooldown}
-                className="w-full flex items-center justify-center gap-2 py-2.5 px-4 text-xs font-semibold text-white bg-brand-600 hover:bg-brand-700 active:bg-brand-800 disabled:opacity-60 rounded-lg shadow-sm shadow-brand-200 transition-all mt-2"
-              >
-                {loading ? (
-                  <span className="inline-flex items-center gap-2">
-                    <span className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                    Authenticating...
-                  </span>
-                ) : (
-                  <>
-                    <span>Sign In to Dashboard</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </>
+            {/* VIEW 3: SET PASSWORD (Invite / Recovery link) */}
+            {mode === "SET_PASSWORD" && (
+              <div>
+                <header className="mb-6">
+                  <h2 className="text-[18px] leading-[24px] tracking-[-0.01em] font-semibold text-[#171717]">
+                    {linkType === "invite"
+                      ? "Set your password"
+                      : "Create new password"}
+                  </h2>
+                  <p className="mt-1.5 text-[13px] leading-[18px] text-[#525252]">
+                    Create a new password for your ITAM corporate account.
+                  </p>
+                </header>
+
+                {error && (
+                  <div
+                    className="mb-5 flex items-start gap-2.5 px-3.5 py-3 rounded-md bg-[#FFEDEB] border border-[#E51227]/20 text-[#930012]"
+                    role="alert"
+                  >
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span className="text-[13px] leading-[18px]">{error}</span>
+                  </div>
                 )}
-              </button>
 
-              <div className="pt-3 border-t border-slate-100 text-center text-xs text-slate-500">
-                {IS_SIGN_UP_ENABLED ? (
-                  <>
-                    New team member?{" "}
-                    <button
-                      type="button"
-                      onClick={() => switchMode("SIGN_UP")}
-                      className="font-semibold text-brand-600 hover:text-brand-700 hover:underline"
+                <form
+                  onSubmit={handleSetPassword}
+                  className="flex flex-col gap-4"
+                  noValidate
+                >
+                  <div className="flex flex-col gap-1.5">
+                    <label
+                      htmlFor="new-password"
+                      className="text-[13px] leading-[18px] font-medium text-[#171717]"
                     >
-                      Register an account
-                    </button>
-                  </>
-                ) : (
-                  <span className="text-slate-400">
-                    Need system access? Contact your Super Admin to request an enterprise account.
-                  </span>
-                )}
-              </div>
-            </form>
-          )}
-
-          {/* 2. SIGN UP FORM */}
-          {mode === "SIGN_UP" && (
-            <form onSubmit={handleSignUp} className="space-y-3.5">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Full Name
-                </label>
-                <div className="relative">
-                  <User className="absolute left-3 top-2.5 w-4 h-4 text-slate-400" />
-                  <input
-                    type="text"
-                    required
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="e.g. Budi Santoso"
-                    className="w-full pl-9 pr-3 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-brand-500 bg-slate-50/50"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Corporate Email Address
-                </label>
-                <div className="relative">
-                  <Mail className="absolute left-3 top-2.5 w-4 h-4 text-slate-400" />
-                  <input
-                    type="email"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="name@company.com"
-                    className="w-full pl-9 pr-3 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-brand-500 bg-slate-50/50"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Password (min. 6 characters)
-                </label>
-                <div className="relative">
-                  <Lock className="absolute left-3 top-2.5 w-4 h-4 text-slate-400" />
-                  <input
-                    type="password"
-                    required
-                    minLength={6}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="••••••••••••"
-                    className="w-full pl-9 pr-3 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-brand-500 bg-slate-50/50"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Confirm Password
-                </label>
-                <div className="relative">
-                  <Lock className="absolute left-3 top-2.5 w-4 h-4 text-slate-400" />
-                  <input
-                    type="password"
-                    required
-                    minLength={6}
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    placeholder="••••••••••••"
-                    className="w-full pl-9 pr-3 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-brand-500 bg-slate-50/50"
-                  />
-                </div>
-              </div>
-
-              {/* Security Governance Notice */}
-              <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-[11px] leading-relaxed">
-                <span className="font-semibold block mb-0.5 flex items-center gap-1">
-                  <Clock className="w-3.5 h-3.5 text-amber-600" /> Account Approval Policy
-                </span>
-                New accounts receive the <strong>EMPLOYEE</strong> role in <strong>Pending Approval</strong> state with zero initial company access. A Super Admin must approve your account before access is granted.
-              </div>
-
-              <button
-                type="submit"
-                disabled={loading || cooldown}
-                className="w-full flex items-center justify-center gap-2 py-2.5 px-4 text-xs font-semibold text-white bg-brand-600 hover:bg-brand-700 active:bg-brand-800 disabled:opacity-60 rounded-lg shadow-sm shadow-brand-200 transition-all mt-1"
-              >
-                {loading ? (
-                  <span className="inline-flex items-center gap-2">
-                    <span className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                    Submitting Registration...
-                  </span>
-                ) : (
-                  <>
-                    <span>Submit Account Registration</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </>
-                )}
-              </button>
-
-              <div className="pt-2 text-center text-xs text-slate-500">
-                Already registered?{" "}
-                <button
-                  type="button"
-                  onClick={() => switchMode("SIGN_IN")}
-                  className="font-semibold text-brand-600 hover:text-brand-700 hover:underline"
-                >
-                  Sign In
-                </button>
-              </div>
-            </form>
-          )}
-
-          {/* 3. FORGOT PASSWORD FORM */}
-          {mode === "FORGOT_PASSWORD" && (
-            <form onSubmit={handleForgotPassword} className="space-y-4">
-              <div className="text-xs text-slate-600 leading-relaxed">
-                Enter your registered corporate email address and we will dispatch a secure password recovery link to your inbox.
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Corporate Email Address
-                </label>
-                <div className="relative">
-                  <Mail className="absolute left-3 top-2.5 w-4 h-4 text-slate-400" />
-                  <input
-                    type="email"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="name@company.com"
-                    className="w-full pl-9 pr-3 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-brand-500 bg-slate-50/50"
-                  />
-                </div>
-              </div>
-
-              <button
-                type="submit"
-                disabled={loading || cooldown}
-                className="w-full flex items-center justify-center gap-2 py-2.5 px-4 text-xs font-semibold text-white bg-brand-600 hover:bg-brand-700 active:bg-brand-800 disabled:opacity-60 rounded-lg shadow-sm shadow-brand-200 transition-all"
-              >
-                {loading ? (
-                  <span className="inline-flex items-center gap-2">
-                    <span className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                    Sending Recovery Link...
-                  </span>
-                ) : (
-                  <>
-                    <KeyRound className="w-3.5 h-3.5" />
-                    <span>Send Password Recovery Link</span>
-                  </>
-                )}
-              </button>
-
-              <div className="pt-2 text-center">
-                <button
-                  type="button"
-                  onClick={() => switchMode("SIGN_IN")}
-                  className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-slate-900"
-                >
-                  <ArrowLeft className="w-3.5 h-3.5" />
-                  Back to Sign In
-                </button>
-              </div>
-            </form>
-          )}
-
-          {/* 5. SET PASSWORD FORM (after an invite or password recovery link) */}
-          {mode === "SET_PASSWORD" && (
-            <form onSubmit={handleSetPassword} className="space-y-4">
-              <div className="text-xs text-slate-600 leading-relaxed">
-                {linkType === "invite"
-                  ? "Welcome. Set a password for your new account. You will use it to sign in."
-                  : "Set a new password for your account."}
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">New Password</label>
-                <div className="relative">
-                  <Lock className="absolute left-3 top-2.5 w-4 h-4 text-slate-400" />
-                  <input
-                    type="password"
-                    required
-                    minLength={8}
-                    autoComplete="new-password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="At least 8 characters"
-                    className="w-full pl-9 pr-3 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-brand-500 bg-slate-50/50"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Confirm New Password</label>
-                <div className="relative">
-                  <Lock className="absolute left-3 top-2.5 w-4 h-4 text-slate-400" />
-                  <input
-                    type="password"
-                    required
-                    minLength={8}
-                    autoComplete="new-password"
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    placeholder="Type the password again"
-                    className="w-full pl-9 pr-3 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-brand-500 bg-slate-50/50"
-                  />
-                </div>
-              </div>
-
-              <button
-                type="submit"
-                disabled={loading}
-                className="w-full flex items-center justify-center gap-2 py-2.5 px-4 text-xs font-semibold text-white bg-brand-600 hover:bg-brand-700 active:bg-brand-800 disabled:opacity-60 rounded-lg shadow-sm shadow-brand-200 transition-all"
-              >
-                {loading ? (
-                  <span className="inline-flex items-center gap-2">
-                    <span className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                    Saving Password...
-                  </span>
-                ) : (
-                  <>
-                    <KeyRound className="w-3.5 h-3.5" />
-                    <span>Set Password</span>
-                  </>
-                )}
-              </button>
-
-              <div className="pt-2 text-center">
-                <button
-                  type="button"
-                  onClick={() => switchMode("SIGN_IN")}
-                  className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-slate-900"
-                >
-                  <ArrowLeft className="w-3.5 h-3.5" />
-                  Back to Sign In
-                </button>
-              </div>
-            </form>
-          )}
-
-          {/* 4. REGISTRATION SUCCESS CONFIRMATION */}
-          {mode === "REGISTRATION_SUCCESS" && (
-            <div className="text-center py-4 space-y-4">
-              <div className="w-12 h-12 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto shadow-inner">
-                <CheckCircle2 className="w-7 h-7" />
-              </div>
-
-              <div>
-                <h3 className="text-sm font-bold text-slate-900">Registration Received!</h3>
-                <p className="text-xs text-slate-600 mt-2 leading-relaxed">
-                  Your account has been created in <strong>Pending Approval</strong> state.
-                </p>
-              </div>
-
-              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-left text-xs text-slate-600 space-y-2">
-                <div className="flex items-start gap-2">
-                  <div className="w-5 h-5 rounded-full bg-brand-100 text-brand-700 flex items-center justify-center shrink-0 font-bold text-[10px] mt-0.5">
-                    1
+                      New password
+                    </label>
+                    <div className="relative flex items-center">
+                      <Lock className="w-4 h-4 text-[#737373] absolute left-3 pointer-events-none" />
+                      <input
+                        id="new-password"
+                        name="new-password"
+                        type={showNewPassword ? "text" : "password"}
+                        autoComplete="new-password"
+                        required
+                        minLength={8}
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="Minimum 8 characters"
+                        className="w-full h-10 pl-9 pr-10 rounded-md bg-white border border-[#E5E5E5] text-[14px] text-[#171717] placeholder:text-[#737373] focus:outline-none focus:border-[#5B0017] focus:ring-1 focus:ring-[#5B0017] transition-colors"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowNewPassword((prev) => !prev)}
+                        aria-label={
+                          showNewPassword ? "Hide password" : "Show password"
+                        }
+                        className="absolute right-2.5 p-1 rounded text-[#737373] hover:text-[#171717] focus:outline-none focus:text-[#5B0017]"
+                      >
+                        {showNewPassword ? (
+                          <EyeOff className="w-4 h-4" />
+                        ) : (
+                          <Eye className="w-4 h-4" />
+                        )}
+                      </button>
+                    </div>
+                    <span className="text-xs text-[#737373] tabular-nums">
+                      Minimum 8 characters required.
+                    </span>
                   </div>
-                  <span>Check your email inbox at <strong>{email}</strong> to verify your email address.</span>
-                </div>
-                <div className="flex items-start gap-2">
-                  <div className="w-5 h-5 rounded-full bg-brand-100 text-brand-700 flex items-center justify-center shrink-0 font-bold text-[10px] mt-0.5">
-                    2
+
+                  <div className="flex flex-col gap-1.5">
+                    <label
+                      htmlFor="confirm-password"
+                      className="text-[13px] leading-[18px] font-medium text-[#171717]"
+                    >
+                      Confirm password
+                    </label>
+                    <div className="relative flex items-center">
+                      <Lock className="w-4 h-4 text-[#737373] absolute left-3 pointer-events-none" />
+                      <input
+                        id="confirm-password"
+                        name="confirm-password"
+                        type={showConfirmPassword ? "text" : "password"}
+                        autoComplete="new-password"
+                        required
+                        minLength={8}
+                        value={confirmPassword}
+                        onChange={(e) => setConfirmPassword(e.target.value)}
+                        placeholder="Re-enter your new password"
+                        className="w-full h-10 pl-9 pr-10 rounded-md bg-white border border-[#E5E5E5] text-[14px] text-[#171717] placeholder:text-[#737373] focus:outline-none focus:border-[#5B0017] focus:ring-1 focus:ring-[#5B0017] transition-colors"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowConfirmPassword((prev) => !prev)}
+                        aria-label={
+                          showConfirmPassword ? "Hide password" : "Show password"
+                        }
+                        className="absolute right-2.5 p-1 rounded text-[#737373] hover:text-[#171717] focus:outline-none focus:text-[#5B0017]"
+                      >
+                        {showConfirmPassword ? (
+                          <EyeOff className="w-4 h-4" />
+                        ) : (
+                          <Eye className="w-4 h-4" />
+                        )}
+                      </button>
+                    </div>
                   </div>
-                  <span>Your organization&apos;s Super Admin will review and approve your corporate access.</span>
+
+                  <button
+                    type="submit"
+                    disabled={loading}
+                    className="mt-2 w-full h-10 px-4 rounded-md bg-[#5B0017] hover:bg-[#881237] disabled:opacity-50 text-white text-[13px] font-medium inline-flex items-center justify-center gap-2 focus:outline-none focus:ring-2 focus:ring-[#5B0017] focus:ring-offset-2 transition-colors"
+                  >
+                    <span>
+                      {loading ? "Saving..." : "Save password & continue"}
+                    </span>
+                    {!loading && <ArrowRight className="w-4 h-4" />}
+                  </button>
+                </form>
+
+                <div className="mt-6 pt-5 border-t border-[#F0F0F0]">
+                  <button
+                    type="button"
+                    onClick={() => switchMode("SIGN_IN")}
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-[#5B0017] hover:text-[#881237] focus:outline-none focus:underline rounded-sm transition-colors"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                    <span>Back to sign in</span>
+                  </button>
                 </div>
               </div>
-
-              <button
-                type="button"
-                onClick={() => switchMode("SIGN_IN")}
-                className="w-full py-2.5 px-4 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg shadow transition-all"
-              >
-                Return to Sign In
-              </button>
-            </div>
-          )}
+            )}
+          </section>
         </div>
-      </div>
+      </main>
     </div>
   );
 }

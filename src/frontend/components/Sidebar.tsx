@@ -339,7 +339,7 @@ export default function Sidebar({
               <Package className="w-4 h-4" strokeWidth={1.75} />
             </div>
             <span className="font-semibold text-[14px] leading-5 text-[#171717] tracking-tight truncate">
-              IT Asset Inventory
+              IT Asset Management
             </span>
           </div>
         )}
